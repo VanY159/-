@@ -15,12 +15,13 @@
    LAYOUT: заголовок-смуга, ігрове полотно 16:10, під ним панель інструментів; стрічка коментарів у полотні */
 :root{color-scheme:dark;--bg:#14152b;--panel:#1d1f3d;--ink:#f4f1ea;--dim:#a9a8c4;--y:#f2c14e;--p:#9b6bff;--red:#ff4d5e;--ok:#5fd39a}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:radial-gradient(circle at 50% -20%,#2c2f63,var(--bg) 60%);color:var(--ink);font:16px/1.5 "Golos Text",system-ui,sans-serif;min-height:100vh;overflow-x:clip}
-header{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px max(2vw,12px);max-width:1240px;margin:auto;flex-wrap:wrap}
+body{margin:0;background:radial-gradient(circle at 50% -20%,#2c2f63,var(--bg) 60%);color:var(--ink);font:16px/1.5 "Golos Text",system-ui,sans-serif;min-height:100vh;min-height:100dvh;overflow-x:clip}
+header{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:6px 10px;margin:auto;flex-wrap:wrap;width:var(--gw)}
 h1{font:800 24px/1 Unbounded,sans-serif;margin:0;letter-spacing:.5px}
 h1 b{color:var(--red)}
 .sub{color:var(--dim);font-size:14px}
-#wrap{position:relative;max-width:1240px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008,0 0 0 3px #2b2d55;touch-action:none;user-select:none;-webkit-user-select:none}
+:root{--gw:min(calc(100vw - 12px),calc((100vh - 112px)*1.6));--gw:min(calc(100vw - 12px),calc((100dvh - 112px)*1.6))}
+#wrap{position:relative;width:var(--gw);margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008,0 0 0 3px #2b2d55;touch-action:none;user-select:none;-webkit-user-select:none}
 #c{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:none}
 #hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;gap:8px;padding:1.2% 1.4%;pointer-events:none;font-size:clamp(11px,1.4vw,15px)}
 .chip{background:#0b0c1ccc;border-radius:10px;padding:.4em .8em;backdrop-filter:blur(4px)}
@@ -35,7 +36,9 @@ h1 b{color:var(--red)}
 .ts{background:#fff;color:#14152b;border-radius:14px;padding:6px 14px;font-weight:600;font-size:clamp(12px,1.4vw,15px);animation:pop .3s;box-shadow:0 6px 20px #0006;white-space:nowrap}
 .ts.v{background:var(--ok)}
 .ts.bad{background:var(--red);color:#fff}
-#tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px;max-width:1240px;margin:auto}
+#tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px;width:var(--gw);margin:auto}
+#wrap:fullscreen{width:min(100vw,160vh);border-radius:0;box-shadow:none;margin:auto}
+:fullscreen{background:#000}
 button{font:600 15px "Golos Text",sans-serif;color:var(--ink);background:var(--panel);border:2px solid #34376a;border-radius:12px;min-height:44px;padding:8px 16px;cursor:pointer}
 button:hover{border-color:#6a6fc4}
 button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
@@ -62,7 +65,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:1
 .stats b{display:block;font:800 20px Unbounded}
 .hint{color:var(--dim);text-align:center;font-size:14px;padding:0 12px 18px;max-width:900px;margin:auto}
 kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
-@media(max-width:600px){h1{font-size:18px}.sub{display:none}#feed{display:none}button{padding:8px 11px;font-size:14px}}
+@media(max-width:600px){:root{--gw:calc(100vw - 8px)}h1{font-size:18px}.sub{display:none}#feed{display:none}button{padding:8px 11px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){.cm,.ts{animation:none}}
 </style>
 </head>
@@ -89,6 +92,7 @@ kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
   <button id="zOut" title="Ширше (колесо миші / −)">− План</button>
   <button id="zIn" title="Ближче (колесо миші / +)">План +</button>
   <button id="tRet" title="Спростувати останню гостру новину" disabled>Спростувати</button>
+  <button id="tFull" title="На весь екран (F)">На весь екран</button>
 </div>
 <p class="hint">Наводь рамку і клацай (на телефоні — веди пальцем і відпускай). <kbd>колесо</kbd> або <kbd>+</kbd>/<kbd>−</kbd> — план, <kbd>M</kbd> — мікрофон, <kbd>C</kbd> — камера. Утримуй мікрофон над людиною, поки вона говорить: запишуться лише ті слова, які ти «тримав».</p>
 <script>
@@ -368,12 +372,14 @@ function setTool(t){if(t==='mic'&&S.day<4)return;S.tool=t;$('tCam').classList.to
 $('tCam').onclick=()=>setTool('cam');$('tMic').onclick=()=>setTool('mic');
 $('zIn').onclick=()=>{S.zoom=Math.min(2,S.zoom+1)};$('zOut').onclick=()=>{S.zoom=Math.max(0,S.zoom-1)};
 $('tRet').onclick=retract;
+async function full(){try{if(document.fullscreenElement){await document.exitFullscreen()}else{await $('wrap').requestFullscreen();try{await screen.orientation.lock('landscape')}catch(e){}}}catch(e){toast('Повноекранний режим тут недоступний','bad')}}
+$('tFull').onclick=full;
 function pos(e){const r=cv.getBoundingClientRect();S.fx=(e.clientX-r.left)/r.width*W;S.fy=(e.clientY-r.top)/r.height*H}
 cv.addEventListener('pointermove',e=>pos(e));
 cv.addEventListener('pointerdown',e=>{pos(e);if(S.paused||S.mode!=='play')return;cv.setPointerCapture(e.pointerId);if(S.tool==='mic'){S.mic=true;S.micEv=null}});
 cv.addEventListener('pointerup',e=>{pos(e);if(S.paused||S.mode!=='play')return;if(S.tool==='mic'){S.mic=false;finishMic()}else if(S.cd<=0){S.snap=frameRect()}});
 cv.addEventListener('wheel',e=>{e.preventDefault();S.zoom=cl(S.zoom+(e.deltaY<0?1:-1),0,2)},{passive:false});
-addEventListener('keydown',e=>{if(ov.classList.contains('show'))return;const k=e.key.toLowerCase();if(k==='+'||k==='=')S.zoom=Math.min(2,S.zoom+1);if(k==='-')S.zoom=Math.max(0,S.zoom-1);if(k==='m'||k==='ь')setTool('mic');if(k==='c'||k==='с')setTool('cam');if(k===' '&&S.tool==='cam'&&S.cd<=0&&S.mode==='play'&&!S.paused){e.preventDefault();S.snap=frameRect()}});
+addEventListener('keydown',e=>{if(ov.classList.contains('show'))return;const k=e.key.toLowerCase();if(k==='+'||k==='=')S.zoom=Math.min(2,S.zoom+1);if(k==='-')S.zoom=Math.max(0,S.zoom-1);if(k==='m'||k==='ь')setTool('mic');if(k==='c'||k==='с')setTool('cam');if(k==='f'||k==='а')full();if(k===' '&&S.tool==='cam'&&S.cd<=0&&S.mode==='play'&&!S.paused){e.preventDefault();S.snap=frameRect()}});
 function frameRect(){const[w,h]=ZOOM[S.zoom];const x=cl(S.fx-w/2,0,W-w),y=cl(S.fy-h/2,0,H-h);return{x,y,w,h}}
 
 function capture(f){const o=document.createElement('canvas');o.width=400;o.height=225;o.getContext('2d').drawImage(cv,f.x*DPR,f.y*DPR,f.w*DPR,f.h*DPR,0,0,400,225);return o}
