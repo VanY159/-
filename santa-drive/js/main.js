@@ -507,10 +507,12 @@ class Game {
       obbSet(this.obbN, c.x, c.z, c.yaw, c.hw, c.hl);
       const r = obbVsObb(o, this.obbN);
       if (!r) continue;
+      // хто винен: гравець, якщо він їхав помітно швидше за NPC
+      const atFault = Math.abs(veh.speed || 0) > (c.speed || 0) + 1.5;
       this.traffic.makeLoose(c);
       const imp = resolveVehicleNpc(veh, c, r);
       obbFromVehicle(veh, o);
-      if (imp > 0.4) this.traffic.bumped(c, imp);
+      if (imp > 0.4) this.traffic.bumped(c, imp, atFault);
       if (imp > 1.5) this.crashFx(r.cx, bottom + 0.6, r.cz, imp, r.nx, r.nz);
     }
   }

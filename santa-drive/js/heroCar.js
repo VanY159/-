@@ -1,6 +1,6 @@
 // Візуальна модель авто героя: бруд/пил, гірлянди як на фото, ялинка на даху, колеса, фари, брезент
 import * as THREE from 'three';
-import { buildCarParts, wheelGeos } from './carModel.js';
+import { buildHeroBody, heroWheelGeos } from './heroBody.js';
 import { M, TEX, toon } from './materials.js';
 import { GeoBuilder, UNIT } from './geo.js';
 import { garlandMaterial } from './world.js';
@@ -140,7 +140,7 @@ function buildGarlands(geos, t) {
 }
 
 // Ялинка, що лежить на даху (верхівкою вперед), з кульками, вогниками й мотузками
-function buildRoofTree(t) {
+function buildRoofTree(t, railX = t.W / 2 - 0.2, railDy = -0.25) {
   const b = new GeoBuilder();
   const L = 2.3;
   // ствол уздовж Z: верхівка — +Z
@@ -172,9 +172,9 @@ function buildRoofTree(t) {
     const r = 0.45 * (1 - ((z + L / 2) / L) * 0.8);
     ropes.prim(UNIT.box, 0, r * 0.8 + 0.01, z, r * 1.6, 0.025, 0.03, 0xc9a66b);
     for (const s of [1, -1]) {
-      const x0 = s * r * 0.8, x1 = s * (t.W / 2 - 0.2);
-      const dx = x1 - x0, dy = -(r * 0.8 + 0.25);
-      ropes.prim(UNIT.box, (x0 + x1) / 2, (r * 0.8) / 2 - 0.12, z, 0.025, Math.hypot(dx, dy), 0.03, 0xc9a66b, 0, 0, -Math.atan2(dx, -dy) * -1);
+      const x0 = s * r * 0.8, y0 = r * 0.8, x1 = s * railX, y1 = railDy;
+      const dx = x1 - x0, dy = y1 - y0;
+      ropes.prim(UNIT.box, (x0 + x1) / 2, (y0 + y1) / 2, z, 0.025, Math.hypot(dx, dy), 0.03, 0xc9a66b, 0, 0, Math.atan2(-dx, dy));
     }
   }
   // вогники на ялинці
@@ -205,9 +205,9 @@ function buildTarp(t) {
   const v = new THREE.Vector3();
   const prof = (z) => {
     const u = z / (t.L / 2 + 0.15);
-    if (u > 0.45) return THREE.MathUtils.lerp(t.roof + 0.05, t.hood + 0.08, Math.min(1, (u - 0.45) / 0.45));
-    if (u < -0.75) return THREE.MathUtils.lerp(t.roof + 0.05, t.belt, Math.min(1, (-u - 0.75) / 0.25));
-    return t.roof + 0.08;
+    if (u > 0.45) return THREE.MathUtils.lerp(t.roof + 0.12, t.hood + 0.08, Math.min(1, (u - 0.45) / 0.45));
+    if (u < -0.75) return THREE.MathUtils.lerp(t.roof + 0.12, t.belt, Math.min(1, (-u - 0.75) / 0.25));
+    return t.roof + 0.14;
   };
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
@@ -230,8 +230,9 @@ function buildTarp(t) {
 export class HeroCar {
   constructor(scene, veh) {
     this.veh = veh;
-    const built = buildCarParts('hero', { hero: true });
+    const built = buildHeroBody();
     this.t = built.t;
+    const A = built.anchors;
     const t = this.t;
     this.group = new THREE.Group();
     this.body = new THREE.Group();
@@ -239,8 +240,8 @@ export class HeroCar {
     this.group.add(this.body);
     this.u = { uDirt: { value: 1 } };
     this.mats = {
-      paint: dirtyMaterial(0xf4f6f8, 0x6a5b48, this.u),
-      glass: dirtyMaterial(0x26364a, 0x8a8170, this.u, { emissive: new THREE.Color(0x060a14) }),
+      paint: dirtyMaterial(0x9ea5af, 0x6a5b48, this.u),
+      glass: dirtyMaterial(0x1a2330, 0x8a8170, this.u, { emissive: new THREE.Color(0x05080f) }),
       trim: dirtyMaterial(0xffffff, 0x5a4c3c, this.u, { vertexColors: true }),
       lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
       head: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.55, 0.5) }),
@@ -254,12 +255,16 @@ export class HeroCar {
     }
     // номерні знаки
     const plateMat = new THREE.MeshBasicMaterial({ map: TEX.plate, color: new THREE.Color(0.9, 0.9, 0.9) });
-    const pg = new THREE.PlaneGeometry(0.52, 0.12);
-    const pf = new THREE.Mesh(pg, plateMat); pf.position.set(0, t.clr + 0.35, t.L / 2 + 0.01); this.body.add(pf);
-    const pr = new THREE.Mesh(pg, plateMat); pr.position.set(0, t.belt - 0.33, -t.L / 2 - 0.01); pr.rotation.y = Math.PI; this.body.add(pr);
+    const pg = new THREE.PlaneGeometry(0.52, 0.112);
+    for (const pl of [A.plateF, A.plateR]) {
+      const m = new THREE.Mesh(pg, plateMat);
+      m.position.set(pl.pos[0], pl.pos[1], pl.pos[2]);
+      m.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(pl.n[0], pl.n[1], pl.n[2]), new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
+      this.body.add(m);
+    }
 
     // колеса
-    const wg = wheelGeos();
+    const wg = heroWheelGeos();
     this.tireMat = toon(0xffffff, { vertexColors: true });
     this.wheelObjs = [];
     for (const w of veh.wheels) {
@@ -279,7 +284,7 @@ export class HeroCar {
     }
 
     // гірлянди на кузові
-    const gl = buildGarlands([built.parts.paint, built.parts.glass], t);
+    const gl = buildGarlands([built.shell], t);
     this.garlandMat = garlandMaterial(0.07);
     this.garlandMat.uniforms.uSize.value = 0.075;
     this.garland = new THREE.Points(gl.g, this.garlandMat);
@@ -295,7 +300,8 @@ export class HeroCar {
     this.lightsOn = 1;
 
     // ялинка на даху
-    const rt = buildRoofTree(t);
+    const treeY = A.roofY + 0.4;
+    const rt = buildRoofTree(t, A.railX, A.railY - treeY);
     this.tree = new THREE.Group();
     this.tree.add(new THREE.Mesh(rt.tree, M.static));
     this.tree.add(new THREE.Mesh(rt.balls, new THREE.MeshBasicMaterial({ vertexColors: true })));
@@ -304,7 +310,7 @@ export class HeroCar {
     const tl = new THREE.Points(rt.lights, this.treeLightMat);
     tl.frustumCulled = false; tl.renderOrder = 3;
     this.tree.add(tl);
-    this.tree.position.set(0, t.roof + 0.42, -0.95);
+    this.tree.position.set(0, treeY, -0.95);
     this.tree.visible = false;
     this.body.add(this.tree);
 
@@ -317,7 +323,8 @@ export class HeroCar {
     this.spots = [];
     for (const s of [1, -1]) {
       const sp = new THREE.SpotLight(0xfff1d6, 0, 45, 0.5, 0.55, 1.2);
-      sp.position.set(s * (t.W / 2 - 0.33), t.hood - 0.1, t.L / 2 - 0.1);
+      const hp = A.headPos[s > 0 ? 0 : 1];
+      sp.position.set(hp[0], hp[1], hp[2]);
       sp.target.position.set(s * 0.6, -1.2, t.L / 2 + 14);
       this.body.add(sp); this.body.add(sp.target);
       this.spots.push(sp);

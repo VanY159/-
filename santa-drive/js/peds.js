@@ -221,7 +221,7 @@ export class Peds {
           if (p.y <= g && p.vy < 0) {
             p.y = g;
             if (Math.abs(p.vy) > 4) { p.vy = -p.vy * 0.3; p.vx *= 0.5; p.vz *= 0.5; this.audio.play('thump', { pos: _v.set(p.x, p.y, p.z), k: 0.6 }); }
-            else { p.state = 'down'; p.stateT = 30; p.char.pivot.rotation.z = 0; this.addStars(p); }
+            else { p.state = 'down'; p.stateT = 45; p.char.pivot.rotation.z = 0; this.addStars(p); }
           }
           break;
         }

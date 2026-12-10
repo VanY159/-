@@ -306,6 +306,15 @@ export class Traffic {
     return null;
   }
 
+  // Для екстрених служб: кілька серій спроб із поступовим розширенням кільця пошуку
+  spawnNear(x, z, d0, d1) {
+    for (let k = 0; k < 8; k++) {
+      const sp = this.spawnPoint(x, z, Math.max(35, d0 - k * 8), d1 + k * 35);
+      if (sp) return sp;
+    }
+    return null;
+  }
+
   spawnDriver(px, pz, d0 = 90, d1 = 230, variant = null) {
     const sp = this.spawnPoint(px, pz, d0, d1);
     if (!sp) return null;
@@ -328,7 +337,7 @@ export class Traffic {
   }
 
   dispatchAmbulance(victim) {
-    const sp = this.spawnPoint(victim.x, victim.z, 70, 170);
+    const sp = this.spawnNear(victim.x, victim.z, 70, 170);
     if (!sp) { setTimeout(() => victim.revive && victim.revive(), 8000); return; }
     const car = this.makeCar('ambulance', 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
@@ -344,7 +353,7 @@ export class Traffic {
   }
 
   spawnPolice(px, pz) {
-    const sp = this.spawnPoint(px, pz, 110, 190);
+    const sp = this.spawnNear(px, pz, 110, 190);
     if (!sp) return;
     const car = this.makeCar('police', 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
@@ -471,14 +480,14 @@ export class Traffic {
   }
 
   // Реакція на удар від гравця
-  bumped(c, imp) {
+  bumped(c, imp, atFault = true) {
     this.makeLoose(c);
     if (imp > 2 && c.honkT <= 0) {
       c.honkT = 4;
       setTimeout(() => this.audio.play('horn', { pos: _p.set(c.x, 1, c.z), dur: 0.7, pitch: 0.9 + (c.id % 5) * 0.05 }), 500);
       this.onEvent && this.onEvent('bump', { car: c, imp });
     }
-    if (c.variant === 'police' && imp > 3) this.addWanted(1, 'police');
+    if (c.variant === 'police' && imp > 3 && atFault) this.addWanted(1, 'police');
   }
 
   remove(c) {
@@ -501,13 +510,20 @@ export class Traffic {
     if (c.siren) target = c.siren === 'police' ? 21 : 17;
     // перешкоди попереду
     let obst = 1e9;
-    const lat = c.siren ? 1.3 : 2.1;
-    const check = (ox, oz, rad) => {
+    // коридор руху: власна напівширина + запас (спецтранспорт протискається щільніше)
+    const lat = (c.hw || 0.9) + (c.siren ? 0.3 : 0.55);
+    // габарит перешкоди з урахуванням її повороту відносно нас (уздовж / впоперек)
+    const check = (ox, oz, hw, hl, oyaw) => {
       const rx = ox - c.x, rz = oz - c.z;
       const a = rx * fx + rz * fz;
       if (a <= 0 || a > 32) return;
       const l = Math.abs(rx * fz - rz * fx);
-      if (l < lat + rad) obst = Math.min(obst, a - rad);
+      let ext = hw, len = hw;
+      if (oyaw !== undefined) {
+        const cs = Math.abs(Math.cos(oyaw - c.yaw)), sn = Math.abs(Math.sin(oyaw - c.yaw));
+        ext = hw * cs + hl * sn; len = hl * cs + hw * sn;
+      }
+      if (l < lat + ext) obst = Math.min(obst, a - len);
     };
     if (c.ghostT > 0) c.ghostT -= dt;
     else {
@@ -515,11 +531,11 @@ export class Traffic {
         if (o === c || Math.abs(o.x - c.x) > 34 || Math.abs(o.z - c.z) > 34) continue;
         // не реагувати на зустрічні
         if (o.state === 'drive') { const dot = Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz; if (dot < -0.3) continue; }
-        check(o.x, o.z, o.hl * 0.8);
+        check(o.x, o.z, o.hw || 0.9, o.hl || 2.2, o.yaw);
       }
-      if (ctx.veh) check(ctx.veh.pos.x, ctx.veh.pos.z, 2.2);
-      if (!ctx.inCar) check(ctx.px, ctx.pz, 0.6);
-      if (ctx.peds) for (const p of ctx.peds) if (Math.abs(p.x - c.x) < 30 && Math.abs(p.z - c.z) < 30) check(p.x, p.z, 0.5);
+      if (ctx.veh) check(ctx.veh.pos.x, ctx.veh.pos.z, 1.0, 2.45, ctx.veh.yaw);
+      if (!ctx.inCar) check(ctx.px, ctx.pz, 0.6, 0.6);
+      if (ctx.peds) for (const p of ctx.peds) if (Math.abs(p.x - c.x) < 30 && Math.abs(p.z - c.z) < 30) check(p.x, p.z, 0.5, 0.5);
     }
     // дати дорогу машинам із сиреною
     let pull = 0;
@@ -532,7 +548,9 @@ export class Traffic {
       }
     }
     if (pull) target = Math.min(target, 2.5);
-    c.laneX = lerp(c.laneX, pull ? 2.0 : 0, Math.min(1, dt * 2));
+    // спецтранспорт об'їжджає затор ближче до осі дороги, решта — притискається до узбіччя
+    const wantX = pull ? 2.0 : c.siren && obst < 26 ? -1.0 : 0;
+    c.laneX = lerp(c.laneX, wantX, Math.min(1, dt * (c.siren ? 1.6 : 2)));
     if (obst < 1e8) {
       const stopAt = c.siren ? 4 : 6.5;
       target = Math.min(target, Math.max(0, (obst - stopAt) * 0.9));
@@ -540,7 +558,7 @@ export class Traffic {
     if (target < 0.5 && c.speed < 0.6) {
       c.stuckT += dt;
       if (c.stuckT > 1.5 && obst < 12 && c.honkT <= 0 && dist < 60 && this.rng.chance(0.5)) { c.honkT = 5; this.audio.play('horn', { pos: _p.set(c.x, 1, c.z), dur: 0.35, pitch: 0.9 + (c.id % 5) * 0.06 }); }
-      if (c.stuckT > 7) { c.ghostT = 2.5; c.stuckT = 0; }
+      if (c.stuckT > (c.siren ? 2.5 : 7)) { c.ghostT = 2.5; c.stuckT = 0; }
     } else c.stuckT = 0;
     const acc = target > c.speed ? 3.2 : -7.5;
     const prev = c.speed;
@@ -604,7 +622,8 @@ export class Traffic {
       if (d < 7.5 && c.speed < 0.8) { c.state = 'treat'; c.treatT = 5; this.onEvent && this.onEvent('ambulance', { car: c }); return; }
     } else {
       tx = ctx.px + (ctx.pvx || 0) * 0.5; tz = ctx.pz + (ctx.pvz || 0) * 0.5;
-      desired = Math.min(27, dist * 1.1 + 4);
+      // крива гальмування: встигнути зупинитися за ~5 м від гравця, а не таранити його
+      desired = Math.min(27, Math.sqrt(2 * 6.5 * Math.max(0, dist - 5)) + (ctx.pspeed || 0) * 0.8);
       if (dist < 6) desired = Math.max(0, dist - 4) * 2;
       if (dist > 90) { this.snapToLane(c); this.routePolice(c, ctx.px, ctx.pz); return; }
     }

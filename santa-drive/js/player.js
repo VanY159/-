@@ -5,8 +5,9 @@ import { clamp, lerp, damp, angleDiff, dampAngle } from './util.js';
 import { circleStatic, circleOBB } from './collide.js';
 
 export const HERO_SPEC = {
-  skin: 0xf1c27d, jacket: 0x1e5bd8, pants: 0x23304f, boots: 0x2b1d14, hat: 'beanie', hatColor: 0xd62828, hair: 0x6b3a1f,
-  beard: false, scarf: 0xffd21f, glasses: false, coat: false, gloves: 0xd62828, long: false, kid: false,
+  skin: 0xf2c48f, jacket: 0x25252b, pants: 0x2c2c31, boots: 0x111111, hat: 'santa', hatColor: 0xd62828, hair: 0x5a3820,
+  beard: false, scarf: null, glasses: false, coat: false, gloves: null, long: false, kid: false,
+  hero: true, hoodie: true, cargo: true, sneakers: [0xf4f4f4, 0x1b1b1d], stubble: 0x4a2e1a, cool: true, print: 'STUDENT', eyes: 0x2a1a10,
 };
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _f = new THREE.Vector3(), _s = new THREE.Vector3(), _u = new THREE.Vector3();
@@ -30,7 +31,7 @@ export class Player {
     this.scene.add(this.char.root);
     this.spec = spec;
   }
-  santa() { this.setLook({ ...HERO_SPEC, hat: 'santa', hatColor: 0xd62828, jacket: 0xd62828, scarf: 0xffffff }, 'heroSanta'); }
+  santa() { if (this.spec !== HERO_SPEC) this.setLook(HERO_SPEC, 'hero'); }
 
   place(x, z, yaw) {
     this.pos.set(x, this.world.groundHeight(x, z), z);

@@ -17,56 +17,145 @@ const PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', uaL
 const geoCache = new Map();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 
+// Конус, вигнутий уздовж кривої (шапка Санти, пасма волосся)
+function curvedCone(pts, r0, r1, radial = 10, n = 10) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const fr = curve.computeFrenetFrames(n, false);
+  const pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, c = curve.getPointAt(u), r = r0 + (r1 - r0) * Math.pow(u, 0.85);
+    for (let j = 0; j < radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const nx = fr.normals[i], bx = fr.binormals[i];
+      pos.push(c.x + (nx.x * Math.cos(a) + bx.x * Math.sin(a)) * r, c.y + (nx.y * Math.cos(a) + bx.y * Math.sin(a)) * r, c.z + (nx.z * Math.cos(a) + bx.z * Math.sin(a)) * r);
+    }
+  }
+  const tip = curve.getPointAt(1);
+  pos.push(tip.x, tip.y, tip.z);
+  const T = (n + 1) * radial;
+  for (let i = 0; i < n; i++) for (let j = 0; j < radial; j++) {
+    const a = i * radial + j, b = i * radial + ((j + 1) % radial), c = a + radial, d = b + radial;
+    idx.push(a, c, b, b, c, d);
+  }
+  for (let j = 0; j < radial; j++) idx.push(n * radial + j, T, n * radial + ((j + 1) % radial));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+
 function buildGeometry(spec) {
   const pos = [], nor = [], col = [], si = [], sw = [];
-  const add = (geo, bone, color, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
+  const nm = new THREE.Matrix3();
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), cc = new THREE.Color();
+  const add = (geo, bone, color, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => {
     const g = geo.index ? geo.toNonIndexed() : geo;
     _e.set(rx, ry, rz); _q.setFromEuler(_e);
     _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
-    const nm = new THREE.Matrix3().getNormalMatrix(_m);
-    const c = new THREE.Color(color);
+    nm.getNormalMatrix(_m);
+    cc.set(color);
     const P = g.attributes.position, N = g.attributes.normal;
-    const v = new THREE.Vector3(), n = new THREE.Vector3();
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i).applyMatrix4(_m);
       n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
-      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b);
+      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(cc.r, cc.g, cc.b);
       si.push(BI[bone], 0, 0, 0); sw.push(1, 0, 0, 0);
     }
   };
-  const S = new THREE.SphereGeometry(1, 12, 9), Sl = new THREE.SphereGeometry(1, 8, 6);
-  const Cap = (r, l) => new THREE.CapsuleGeometry(r, l, 3, 8);
-  const Cyl = new THREE.CylinderGeometry(1, 1, 1, 10), Cone = new THREE.ConeGeometry(1, 1, 10), Box = new THREE.BoxGeometry(1, 1, 1);
+  const hi = !!spec.hero;
+  const S = new THREE.SphereGeometry(1, hi ? 20 : 12, hi ? 14 : 9), Sl = new THREE.SphereGeometry(1, 10, 7), Sx = new THREE.SphereGeometry(1, 7, 5);
+  const Cap = (r, l) => new THREE.CapsuleGeometry(r, l, hi ? 4 : 3, hi ? 12 : 8);
+  const Cyl = new THREE.CylinderGeometry(1, 1, 1, hi ? 14 : 10), Cone = new THREE.ConeGeometry(1, 1, 10), Box = new THREE.BoxGeometry(1, 1, 1);
   const Tor = new THREE.TorusGeometry(1, 0.35, 6, 14);
+  const darker = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex();
   const { skin, jacket, pants, boots, hat, hatColor, hair, beard, scarf, glasses, coat, gloves } = spec;
-  // тулуб
-  add(Box, 'hips', pants, 0, 0.95, 0, 0.34, 0.2, 0.22);
-  add(Cap(0.19, 0.3), 'chest', jacket, 0, 1.27, 0, 1.08, 1, 0.74);
-  add(Cap(0.17, 0.12), 'spine', jacket, 0, 1.06, 0, 1.12, 1, 0.8);
-  if (coat) add(new THREE.CylinderGeometry(0.2, 0.27, 0.5, 10), 'hips', jacket, 0, 0.82, 0, 1, 1, 0.85);
-  // застібка куртки
-  add(Box, 'chest', 0x222222, 0, 1.25, 0.14, 0.025, 0.42, 0.02);
-  add(Cyl, 'neck', skin, 0, 1.52, 0, 0.06, 0.1, 0.06);
-  // голова
-  add(S, 'head', skin, 0, 1.69, 0, 0.135, 0.15, 0.135);
-  add(Sl, 'head', 0xe8a37a, 0, 1.675, 0.13, 0.032, 0.03, 0.035);
-  add(Sl, 'head', 0x111111, 0.048, 1.715, 0.118, 0.022, 0.026, 0.015);
-  add(Sl, 'head', 0x111111, -0.048, 1.715, 0.118, 0.022, 0.026, 0.015);
-  add(Box, 'head', 0x3b2416, 0.05, 1.75, 0.12, 0.05, 0.012, 0.01, 0, 0, -0.15);
-  add(Box, 'head', 0x3b2416, -0.05, 1.75, 0.12, 0.05, 0.012, 0.01, 0, 0, 0.15);
-  add(Box, 'head', 0x8a3b2e, 0, 1.625, 0.125, 0.05, 0.012, 0.012);
-  add(Sl, 'head', skin, 0.135, 1.69, 0, 0.025, 0.04, 0.03);
-  add(Sl, 'head', skin, -0.135, 1.69, 0, 0.025, 0.04, 0.03);
-  if (glasses) {
-    add(Tor, 'head', 0x111111, 0.05, 1.715, 0.13, 0.035, 0.035, 0.03);
-    add(Tor, 'head', 0x111111, -0.05, 1.715, 0.13, 0.035, 0.035, 0.03);
+  const hoodie = !!spec.hoodie, cargo = !!spec.cargo;
+
+  // ---------- тулуб ----------
+  if (hoodie) {
+    const jd = darker(jacket, 0.8);
+    add(Cap(0.205, 0.28), 'chest', jacket, 0, 1.26, 0, 1.12, 1, 0.8);
+    add(Cap(0.19, 0.14), 'spine', jacket, 0, 1.05, 0, 1.16, 1, 0.84);
+    add(Cyl, 'hips', jd, 0, 0.92, 0, 0.215, 0.07, 0.17);
+    // капюшон, що лежить на спині
+    add(new THREE.TorusGeometry(0.12, 0.05, 8, 16, Math.PI * 1.25), 'chest', jacket, 0, 1.48, -0.02, 1.05, 1, 1.1, Math.PI / 2 + 0.25, 0, Math.PI * 0.125 + Math.PI);
+    add(S, 'chest', jd, 0, 1.4, -0.16, 0.16, 0.12, 0.06, 0.2);
+    // шнурки
+    for (const s of [1, -1]) {
+      add(Cyl, 'chest', 0xe9e9e9, s * 0.05, 1.425, 0.15, 0.007, 0.085, 0.007, 0.12, 0, s * 0.08);
+      add(Sx, 'chest', 0xd0d0d0, s * 0.054, 1.382, 0.158, 0.011, 0.016, 0.011);
+    }
+    // «кенгуру» кишеня
+    add(Box, 'spine', jd, 0, 1.02, 0.158, 0.27, 0.13, 0.02);
+    add(Box, 'spine', darker(jacket, 0.6), 0, 1.085, 0.17, 0.2, 0.008, 0.008);
+  } else {
+    add(Box, 'hips', pants, 0, 0.95, 0, 0.34, 0.2, 0.22);
+    add(Cap(0.19, 0.3), 'chest', jacket, 0, 1.27, 0, 1.08, 1, 0.74);
+    add(Cap(0.17, 0.12), 'spine', jacket, 0, 1.06, 0, 1.12, 1, 0.8);
+    if (coat) add(new THREE.CylinderGeometry(0.2, 0.27, 0.5, 10), 'hips', jacket, 0, 0.82, 0, 1, 1, 0.85);
+    add(Box, 'chest', 0x222222, 0, 1.25, 0.14, 0.025, 0.42, 0.02);
+    // комір і кишені
+    add(new THREE.TorusGeometry(0.1, 0.035, 6, 14), 'chest', darker(jacket, 0.85), 0, 1.47, 0, 1.05, 1, 0.95, Math.PI / 2);
+    for (const s of [1, -1]) add(Box, 'spine', darker(jacket, 0.75), s * 0.1, 1.02, 0.135, 0.09, 0.012, 0.02);
   }
+  add(Cyl, 'neck', skin, 0, 1.52, 0, 0.058, 0.11, 0.058);
+
+  // ---------- голова й обличчя ----------
+  const HX = 0.135, HY = 0.15, HZ = 0.135, HC = 1.69;
+  const fz = (x, y) => HZ * Math.sqrt(Math.max(0, 1 - (x / HX) ** 2 - ((y - HC) / HY) ** 2));
+  add(S, 'head', skin, 0, HC, 0, HX, HY, HZ);
+  add(S, 'head', skin, 0, 1.63, 0.035, 0.105, 0.075, 0.1);
+  const eye = spec.eyes || 0x3a2414;
+  for (const s of [1, -1]) {
+    const ex = s * 0.05, ey = 1.703, ez = fz(ex, ey);
+    add(Sl, 'head', 0xffffff, ex, ey, ez - 0.006, 0.03, 0.024, 0.012);
+    add(Sx, 'head', eye, ex + s * 0.002, ey - 0.002, ez + 0.003, 0.016, 0.018, 0.006);
+    add(Sx, 'head', 0x0a0a0a, ex + s * 0.002, ey - 0.002, ez + 0.006, 0.009, 0.01, 0.004);
+    add(Sx, 'head', 0xffffff, ex - 0.005, ey + 0.004, ez + 0.009, 0.004, 0.004, 0.002);
+    // повіка (напівприкриті «круті» очі у героя)
+    add(Box, 'head', darker(skin, 0.6), ex, ey + (spec.cool ? 0.008 : 0.013), ez + 0.002, 0.036, spec.cool ? 0.008 : 0.005, 0.01, 0, 0, -s * 0.06);
+    if (spec.cool) add(Sl, 'head', skin, ex, ey + 0.017, ez - 0.002, 0.032, 0.012, 0.012);
+    // брови
+    const by = 1.742 + (spec.cool && s < 0 ? 0.006 : 0);
+    add(Box, 'head', hair === 0xdddddd ? 0xbdbdbd : darker(hair || 0x3b2416, 0.75), s * 0.05, by, fz(s * 0.05, by) + 0.004, 0.056, spec.cool ? 0.016 : 0.012, 0.012, 0, 0, -s * (spec.cool ? 0.1 : 0.16));
+    // вуха
+    add(Sl, 'head', skin, s * 0.136, 1.69, -0.005, 0.024, 0.042, 0.032);
+    add(Sx, 'head', darker(skin, 0.8), s * 0.146, 1.69, -0.0, 0.01, 0.026, 0.018);
+    // рум'янець
+    if (spec.kid) add(Sx, 'head', 0xff8f8f, s * 0.075, 1.66, fz(s * 0.075, 1.66) - 0.003, 0.022, 0.014, 0.006);
+  }
+  // ніс
+  add(Sl, 'head', darker(skin, 0.93), 0, 1.668, fz(0, 1.668) + 0.008, 0.022, 0.032, 0.026, 0.25);
+  add(Sx, 'head', darker(skin, 0.9), 0, 1.65, fz(0, 1.65) + 0.022, 0.018, 0.014, 0.014);
+  // рот: усмішка (у героя — кривувата)
+  {
+    const mx = spec.cool ? 0.008 : 0, my = 1.618;
+    add(new THREE.TorusGeometry(1, 0.16, 4, 12, Math.PI), 'head', 0x5a2018, mx, my + 0.012, fz(mx, my) + 0.03, 0.032, 0.02, 0.02, 0, 0, Math.PI + (spec.cool ? 0.18 : 0));
+  }
+  if (glasses) for (const s of [1, -1]) add(Tor, 'head', 0x111111, s * 0.05, 1.705, 0.135, 0.036, 0.034, 0.03);
   if (beard) {
     add(S, 'head', 0xf2f2f2, 0, 1.6, 0.07, 0.12, 0.11, 0.09);
-    add(S, 'head', 0xf2f2f2, 0, 1.655, 0.12, 0.07, 0.025, 0.03);
+    add(S, 'head', 0xf2f2f2, 0, 1.655, 0.125, 0.07, 0.025, 0.03);
   }
+  if (spec.stubble) {
+    const sc = spec.stubble;
+    add(new THREE.SphereGeometry(1, 18, 10, -0.2, Math.PI + 0.4, Math.PI * 0.58, Math.PI * 0.42), 'head', sc, 0, HC, 0.004, HX * 1.035, HY * 1.03, HZ * 1.04);
+    add(new THREE.SphereGeometry(1, 14, 8, -0.2, Math.PI + 0.4, Math.PI * 0.55, Math.PI * 0.45), 'head', sc, 0, 1.63, 0.037, 0.109, 0.079, 0.104);
+    add(Box, 'head', sc, 0, 1.641, fz(0, 1.641) + 0.026, 0.05, 0.012, 0.012);
+    for (const s of [1, -1]) add(Box, 'head', sc, s * 0.128, 1.69, 0.03, 0.018, 0.08, 0.03, 0, 0, s * 0.05);
+  }
+  // ---------- волосся ----------
   if (hair && hat !== 'ushanka' && hat !== 'santa') add(S, 'head', hair, 0, 1.73, -0.015, 0.145, 0.12, 0.145);
+  if (hair && hat === 'santa') {
+    add(S, 'head', hair, 0, 1.712, -0.028, 0.142, 0.118, 0.14);
+    // чубчик, що вибивається з-під шапки
+    const tufts = [[0.07, 0.02], [0.03, -0.01], [-0.015, 0.0], [-0.06, 0.02], [-0.1, 0.05]];
+    for (const [x, d] of tufts) add(curvedCone([[x, 1.79, 0.1], [x - 0.02, 1.772 - d, 0.135], [x - 0.05, 1.745 - d, 0.142]], 0.025, 0.004, 7, 6), 'head', hair);
+    for (const s of [1, -1]) add(curvedCone([[s * 0.13, 1.77, 0.0], [s * 0.142, 1.73, 0.02], [s * 0.138, 1.7, 0.03]], 0.024, 0.006, 7, 5), 'head', hair);
+  }
   if (hair === 0x6b3a1f && spec.long) add(Box, 'head', hair, 0, 1.6, -0.1, 0.24, 0.26, 0.06);
+  // ---------- шапки ----------
   if (hat === 'beanie') {
     add(S, 'head', hatColor, 0, 1.76, -0.01, 0.15, 0.11, 0.15);
     add(Cyl, 'head', 0xffffff, 0, 1.75, -0.01, 0.152, 0.04, 0.152);
@@ -77,9 +166,11 @@ function buildGeometry(spec) {
     add(Box, 'head', hatColor, -0.14, 1.68, 0, 0.05, 0.14, 0.12);
     add(Box, 'head', hatColor, 0, 1.79, 0.13, 0.24, 0.07, 0.05);
   } else if (hat === 'santa') {
-    add(Cyl, 'head', 0xffffff, 0, 1.77, 0, 0.155, 0.06, 0.155);
-    add(Cone, 'head', 0xd62828, 0.02, 1.92, -0.04, 0.14, 0.28, 0.14, -0.5, 0, -0.2);
-    add(Sl, 'head', 0xffffff, 0.06, 2.0, -0.14, 0.05, 0.05, 0.05);
+    // пухнаста облямівка + м'який ковпак, що звисає набік, і помпон
+    add(new THREE.TorusGeometry(0.142, 0.042, 8, 22), 'head', 0xffffff, 0, 1.79, -0.01, 1, 1, 1.02, Math.PI / 2 - 0.18);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; add(Sx, 'head', 0xf4f4f4, Math.cos(a) * 0.145, 1.79 + Math.sin(a) * 0.026 + 0.012, Math.sin(a) * 0.148 - 0.01, 0.038, 0.034, 0.03); }
+    add(curvedCone([[0, 1.8, -0.015], [0.005, 1.9, -0.05], [-0.06, 1.97, -0.11], [-0.15, 1.94, -0.17], [-0.2, 1.86, -0.19]], 0.135, 0.022, hi ? 14 : 10, hi ? 14 : 10), 'head', hatColor || 0xd62828);
+    add(S, 'head', 0xffffff, -0.205, 1.84, -0.19, 0.05, 0.05, 0.05);
   } else if (hat === 'cap') {
     add(S, 'head', hatColor, 0, 1.75, -0.01, 0.145, 0.1, 0.145);
     add(Box, 'head', hatColor, 0, 1.76, 0.15, 0.2, 0.02, 0.12);
@@ -88,17 +179,49 @@ function buildGeometry(spec) {
     add(Tor, 'chest', scarf, 0, 1.48, 0, 0.11, 0.11, 0.09, Math.PI / 2);
     add(Box, 'chest', scarf, 0.06, 1.33, 0.15, 0.07, 0.22, 0.03, 0.15);
   }
-  // руки
+  // ---------- руки ----------
   for (const [s, ua, fa, hd] of [[1, 'uaL', 'faL', 'handL'], [-1, 'uaR', 'faR', 'handR']]) {
-    add(Cap(0.062, 0.18), ua, jacket, s * 0.215, 1.3, 0, 1, 1, 1);
-    add(Cap(0.056, 0.17), fa, jacket, s * 0.22, 1.04, 0, 1, 1, 1);
-    add(S, hd, gloves || skin, s * 0.22, 0.88, 0.01, 0.055, 0.065, 0.05);
+    if (hoodie) {
+      add(Cap(0.074, 0.18), ua, jacket, s * 0.22, 1.3, 0, 1, 1, 1);
+      add(Cap(0.068, 0.15), fa, jacket, s * 0.222, 1.05, 0, 1, 1, 1);
+      add(Cyl, fa, darker(jacket, 0.78), s * 0.222, 0.955, 0.005, 0.056, 0.06, 0.056);
+    } else {
+      add(Cap(0.062, 0.18), ua, jacket, s * 0.215, 1.3, 0, 1, 1, 1);
+      add(Cap(0.056, 0.17), fa, jacket, s * 0.22, 1.04, 0, 1, 1, 1);
+    }
+    // кисть: долоня, пальці, великий палець
+    const hc = gloves || skin;
+    add(Sl, hd, hc, s * 0.222, 0.88, 0.01, 0.042, 0.052, 0.03);
+    add(Box, hd, hc, s * 0.222, 0.83, 0.018, 0.06, 0.05, 0.034, 0.25);
+    add(Cap(0.014, 0.03), hd, hc, s * 0.25, 0.865, 0.035, 1, 1, 1, 0.5, 0, s * 0.4);
   }
-  // ноги
+  // ---------- ноги ----------
   for (const [s, th, sh] of [[1, 'thL', 'shL'], [-1, 'thR', 'shR']]) {
-    add(Cap(0.085, 0.28), th, pants, s * 0.1, 0.71, 0, 1, 1, 1);
-    add(Cap(0.072, 0.3), sh, pants, s * 0.1, 0.3, 0, 1, 1, 1);
-    add(Box, sh, boots, s * 0.1, 0.055, 0.04, 0.13, 0.11, 0.26);
+    if (cargo) {
+      add(Cap(0.1, 0.28), th, pants, s * 0.1, 0.71, 0, 1, 1, 1);
+      add(Cap(0.096, 0.3), sh, pants, s * 0.1, 0.3, 0, 1, 1, 1);
+      // бокові кишені карго з клапанами
+      add(Box, th, darker(pants, 0.85), s * 0.198, 0.64, 0.0, 0.03, 0.14, 0.13);
+      add(Box, th, darker(pants, 0.7), s * 0.205, 0.715, 0.0, 0.03, 0.035, 0.135);
+      add(new THREE.TorusGeometry(0.093, 0.02, 6, 14), sh, pants, s * 0.1, 0.13, 0.0, 1, 1, 1.05, Math.PI / 2);
+    } else {
+      add(Cap(0.085, 0.28), th, pants, s * 0.1, 0.71, 0, 1, 1, 1);
+      add(Cap(0.072, 0.3), sh, pants, s * 0.1, 0.3, 0, 1, 1, 1);
+    }
+    if (spec.sneakers) {
+      const [up, ac] = spec.sneakers;
+      add(Box, sh, 0xf4f4f4, s * 0.1, 0.022, 0.045, 0.125, 0.044, 0.3);
+      add(Sl, sh, up, s * 0.1, 0.07, 0.04, 0.062, 0.058, 0.145);
+      add(Sl, sh, ac, s * 0.1, 0.06, 0.135, 0.058, 0.04, 0.06);
+      add(Sl, sh, ac, s * 0.1, 0.075, -0.07, 0.06, 0.05, 0.055);
+      add(Box, sh, ac, s * (0.1 + 0.052), 0.07, 0.03, 0.012, 0.04, 0.16, 0.2);
+      add(Box, sh, ac, s * (0.1 - 0.052), 0.07, 0.03, 0.012, 0.04, 0.16, 0.2);
+      for (let k = 0; k < 3; k++) add(Box, sh, 0xffffff, s * 0.1, 0.112 - k * 0.006, 0.07 - k * 0.03, 0.05, 0.01, 0.012, 0.3);
+    } else {
+      add(Box, sh, boots, s * 0.1, 0.055, 0.02, 0.13, 0.11, 0.22);
+      add(Sl, sh, boots, s * 0.1, 0.06, 0.12, 0.066, 0.055, 0.07);
+      add(Box, sh, 0x1a1a1a, s * 0.1, 0.008, 0.04, 0.135, 0.016, 0.28);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -109,6 +232,36 @@ function buildGeometry(spec) {
   g.computeBoundingSphere();
   g.boundingSphere.radius = 1.6;
   return g;
+}
+
+// Принт на худі (текст + шапочка випускника), вигнутий по грудях
+let PRINT = null;
+function printDecal(text) {
+  if (!PRINT) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#f2f2f2'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = '900 104px Georgia, "Times New Roman", serif';
+    x.fillText(text, 256, 92, 490);
+    // шапочка випускника
+    x.beginPath(); x.moveTo(256, 160); x.lineTo(316, 184); x.lineTo(256, 208); x.lineTo(196, 184); x.closePath(); x.fill();
+    x.fillRect(226, 196, 60, 22);
+    x.fillRect(306, 186, 5, 34);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = toon(0xffffff, { map: tex, transparent: true, alphaTest: 0.35, depthWrite: false });
+    // вигнута площина по еліпсу грудей
+    const W = 0.25, H = 0.125, xr = 0.205 * 1.12, zr = 0.205 * 0.8;
+    const g = new THREE.PlaneGeometry(W, H, 14, 1);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const px = p.getX(i); p.setZ(i, zr * Math.sqrt(Math.max(0, 1 - (px / xr) ** 2)) + 0.005); }
+    g.computeVertexNormals();
+    PRINT = { g, mat };
+  }
+  const m = new THREE.Mesh(PRINT.g, PRINT.mat);
+  m.renderOrder = 2;
+  return m;
 }
 
 let charMat = null;
@@ -166,6 +319,11 @@ export class Character {
     this.pivot.add(mesh);
     this.mesh = mesh;
     this.b = bones;
+    if (spec.print) {
+      const d = printDecal(spec.print);
+      d.position.set(0, 1.29 - JOINT.chest[1], 0);
+      bones.chest.add(d);
+    }
     this.scale = spec.kid ? 0.66 : 1;
     if (spec.kid) { this.pivot.scale.setScalar(0.66); bones.head.scale.setScalar(1.25); }
     this.phase = Math.random() * 6;
