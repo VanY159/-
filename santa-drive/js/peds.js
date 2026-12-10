@@ -16,7 +16,12 @@ const LINES = {
   thanks: ['Дякую, лікарю!', 'Я в порядку...', 'Треба бути обережнішим...'],
   talk: ['А ти вже купив ялинку?', 'Олів\'є вже нарізали!', 'Кажуть, вночі буде феєрверк!', 'Цього року стільки снігу!', 'Подарунки ще не загорнуті...', 'Я так чекаю на свято!'],
   cheer: ['Ура-а-а!', 'Дякуємо, Санто!', 'Подарунок! Подарунок!', 'Ти найкращий!', 'З Новим роком!'],
+  call: ['📞 Алло, поліція? Я бачу ту машину з ялинкою!', '📞 Поліціє, він тут, проїжджає повз мене!', '📞 Алло! Авто, що збило людину, — тут!', '📞 Запишіть: сріблястий універсал з гірляндами!', '📞 Алло, 102? Той водій тут, швидше!'],
 };
+// Телефон у руці свідка
+const PHONE = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.014), new THREE.MeshBasicMaterial({ color: 0x15161b }));
+const PHONE_SCREEN = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.2, 3.0) }));
+PHONE_SCREEN.position.z = 0.0075; PHONE.add(PHONE_SCREEN);
 
 const _v = new THREE.Vector3();
 const STAR_MAT = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 0.6) });
@@ -141,6 +146,9 @@ export class Peds {
   update(dt, ctx) {
     this.time += dt;
     const px = ctx.px, pz = ctx.pz;
+    this.reportCd = (this.reportCd || 0) - dt;
+    const police = ctx.traffic && ctx.traffic.police;
+    const wantWit = police && ctx.inCar && this.reportCd <= 0 && police.wantsWitness();
     this.extras();
     this.spawnT -= dt;
     let walkers = 0;
@@ -187,6 +195,17 @@ export class Peds {
           if (p.stateT <= 0) p.state = 'walk';
           break;
         }
+        case 'report': {
+          // свідок дзвонить у поліцію: дивиться на авто, телефон біля вуха
+          p.stateT -= dt; mode = 'phone';
+          p.yaw = lerpAngle(p.yaw, Math.atan2(px - p.x, pz - p.z), dt * 5);
+          if (!p.reported && p.stateT < 1.9) {
+            p.reported = true;
+            if (police && ctx.veh) police.report(px, pz, ctx.veh.vel.x, ctx.veh.vel.z);
+          }
+          if (p.stateT <= 0) { p.char.hold(null); p.state = p.loop ? 'return' : 'idle'; p.stateT = 2; }
+          break;
+        }
         case 'greet': {
           p.stateT -= dt; mode = 'wave';
           const ta = Math.atan2(px - p.x, pz - p.z);
@@ -221,7 +240,7 @@ export class Peds {
           if (p.y <= g && p.vy < 0) {
             p.y = g;
             if (Math.abs(p.vy) > 4) { p.vy = -p.vy * 0.3; p.vx *= 0.5; p.vz *= 0.5; this.audio.play('thump', { pos: _v.set(p.x, p.y, p.z), k: 0.6 }); }
-            else { p.state = 'down'; p.stateT = 45; p.char.pivot.rotation.z = 0; this.addStars(p); }
+            else { p.state = 'down'; p.stateT = 60; p.char.pivot.rotation.z = 0; this.addStars(p); }
           }
           break;
         }
@@ -265,6 +284,14 @@ export class Peds {
           this.say(p, p.kid ? 'kid' : 'car');
         }
       }
+      // свідок упізнав авто з ялинкою й дзвонить у поліцію
+      if (wantWit && !p.kid && this.reportCd <= 0 && dist > 4 && dist < 32 && (p.state === 'walk' || p.state === 'idle' || p.state === 'phone' || p.state === 'talk' || p.state === 'greet')
+        && this.rng.chance(dt * (ctx.traffic.wanted > 0 ? 0.5 : 0.2)) && W.losClear(p.x, p.z, px, pz)) {
+        this.reportCd = ctx.traffic.wanted > 0 ? 9 : 14;
+        p.state = 'report'; p.stateT = 3.6; p.reported = false;
+        p.char.hold(PHONE.clone());
+        this.say(p, 'call', true);
+      }
       // ухилитися від авто, що мчить
       if (ctx.inCar && ctx.vehSpeed > 7 && dist < 14 && p.state !== 'fly' && p.state !== 'down' && p.state !== 'dodge' && p.state !== 'skate') {
         const vx = ctx.veh.vel.x, vz = ctx.veh.vel.z, vs = Math.hypot(vx, vz);
@@ -274,6 +301,7 @@ export class Peds {
         if (ahead > 0 && ahead < vs * 1.3 && Math.abs(lat) < 2.5 && this.rng.chance(dt * 6)) {
           const s = lat >= 0 ? 1 : -1;
           p.vx = (vz / vs) * s * 6; p.vz = (-vx / vs) * s * 6;
+          if (p.state === 'report') p.char.hold(null);
           p.state = 'dodge'; p.stateT = 0.9;
           if (this.rng.chance(0.5)) this.say(p, 'dodge');
         }
@@ -331,6 +359,7 @@ export class Peds {
   }
 
   knock(p, vel, sp, byPlayer) {
+    if (p.state === 'report') p.char.hold(null);
     p.state = 'fly';
     p.vx = vel.x * 1.05 + this.rng.range(-1.5, 1.5); p.vz = vel.z * 1.05 + this.rng.range(-1.5, 1.5);
     p.vy = 3 + Math.min(8, sp * 0.35);

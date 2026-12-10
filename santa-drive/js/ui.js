@@ -24,6 +24,8 @@ export class UI {
     this.stars = el('div', 'stars hidden', '', this.hud);
     this.speedo = el('div', 'speedo hidden', '<div class="spd">0</div><div class="unit">км/год</div><div class="gear">N</div><div class="rpm"><i></i></div>', this.hud);
     this.mapWrap = el('div', 'minimap', '<canvas width="220" height="220"></canvas><div class="north">Пн</div>', this.hud);
+    this.loc = el('div', 'loc hidden', '', this.hud);
+    this.radioEl = el('div', 'radio hidden', '<div class="rh"><i class="led"></i><span class="ico">📻</span><b></b></div><div class="rt"></div>', this.hud);
     this.mapC = $('canvas', this.mapWrap);
     this.mapG = this.mapC.getContext('2d');
     this.prompt = el('div', 'prompt hidden', '', root);
@@ -153,13 +155,28 @@ export class UI {
     if (this.check._h !== html) { this.check.innerHTML = html; this.check._h = html; }
     this.show(this.check, true);
   }
-  setTimer(sec, warn) {
+  setTimer(sec, warn, paused = false) {
     if (sec === null) { this.show(this.timer, false); return; }
     const m = Math.floor(Math.max(0, sec) / 60), s = Math.floor(Math.max(0, sec) % 60);
-    const txt = `<small>до Нового року</small>${m}:${s < 10 ? '0' : ''}${s}`;
+    const txt = `<small>${paused ? '⏸ пауза — погоня' : 'до Нового року'}</small>${m}:${s < 10 ? '0' : ''}${s}`;
     if (this.timer._t !== txt) { this.timer.innerHTML = txt; this.timer._t = txt; }
-    this.timer.classList.toggle('warn', !!warn);
+    this.timer.classList.toggle('warn', !!warn && !paused);
+    this.timer.classList.toggle('paused', !!paused);
     this.show(this.timer, true);
+  }
+  // Рація: who=null — сховати
+  radio(who, text, dispatcher = false) {
+    const r = this.radioEl;
+    if (!who) { r.classList.add('hidden'); return; }
+    $('b', r).textContent = who;
+    $('.rt', r).textContent = text;
+    r.classList.toggle('disp', dispatcher);
+    r.classList.remove('hidden', 'in'); void r.offsetWidth; r.classList.add('in');
+  }
+  setLocation(text) {
+    if (!text) { this.show(this.loc, false); return; }
+    if (this.loc._t !== text) { this.loc.textContent = text; this.loc._t = text; this.loc.classList.remove('bump'); void this.loc.offsetWidth; this.loc.classList.add('bump'); }
+    this.show(this.loc, true);
   }
   setGifts(n, total) {
     if (n === null) { this.show(this.gifts, false); return; }
@@ -294,6 +311,17 @@ export class UI {
     const P = world.places;
     const spot = (p, col, r = 30) => { if (!p) return; g.fillStyle = col; g.beginPath(); g.arc(tx(p.x), tz(p.z), r * sc, 0, Math.PI * 2); g.fill(); };
     spot(P.park, '#bfe0c4', 45); spot(P.square, '#f6e2a8', 30);
+    // квартали з провулками: будівлі темніші, провулки — вузькі проїзди
+    if (world.alleys && world.alleys.length) {
+      const seen = new Set();
+      for (const a of world.alleys) {
+        const cx = Math.round((a[0] + a[1]) / 2 / 120 - 0.5) * 120 + 60, cz = Math.round((a[2] + a[3]) / 2 / 120 - 0.5) * 120 + 60;
+        const k = cx + ',' + cz;
+        if (!seen.has(k)) { seen.add(k); g.fillStyle = '#a99a94'; g.fillRect(tx(cx - 48), tz(cz + 48), 96 * sc, 96 * sc); }
+      }
+      g.fillStyle = '#6f788c';
+      for (const a of world.alleys) g.fillRect(tx(a[0]), tz(a[3]), (a[1] - a[0]) * sc, (a[3] - a[2]) * sc);
+    }
     // дороги
     g.strokeStyle = '#5b6478'; g.lineCap = 'round'; g.lineJoin = 'round';
     for (const e of world.graph.edges) {
@@ -321,7 +349,7 @@ export class UI {
   }
 
   // markers: [{x,z,type}]
-  drawMinimap(px, pz, heading, camYaw, markers, police, carPos) {
+  drawMinimap(px, pz, heading, camYaw, markers, police, carPos, radar = null) {
     const M = this.mapCache;
     if (!M) return;
     const g = this.mapG, W = 220, zoom = 1.9;
@@ -343,6 +371,19 @@ export class UI {
       if (d > lim) { sx = W / 2 + ddx / d * lim; sy = W / 2 + ddy / d * lim; edge = true; }
       return [sx, sy, edge];
     };
+    // розшук: зона пошуку навколо останнього відомого місця
+    const alert = radar && (radar.mode !== 'none' || radar.flash);
+    const hz = radar ? (radar.flash ? 7 : radar.mode === 'chase' ? 4 : 2) : 0;
+    const red = alert && Math.floor(radar.t * hz) % 2 === 0;
+    if (alert && radar.lkp) {
+      const [lx, ly] = toS(radar.lkp.x, radar.lkp.z);
+      const rr = 60 * M.sc * zoom * (1 + Math.sin(radar.t * 4) * 0.06);
+      g.save(); g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.clip();
+      g.fillStyle = red ? 'rgba(255,40,40,0.22)' : 'rgba(40,100,255,0.22)';
+      g.beginPath(); g.arc(lx, ly, rr, 0, Math.PI * 2); g.fill();
+      g.setLineDash([6, 5]); g.lineWidth = 2.5; g.strokeStyle = red ? '#ff2b2b' : '#2b6bff'; g.stroke();
+      g.restore();
+    }
     for (const m of markers) { const [x, y, e] = toS(m.x, m.z); this.icon(g, x, y, m.type, e ? 0.8 : 1); }
     for (const p of police) { const [x, y] = toS(p.x, p.z); this.icon(g, x, y, 'police'); }
     if (carPos) { const [x, y] = toS(carPos.x, carPos.z); this.icon(g, x, y, 'car', 0.8); }
@@ -351,8 +392,17 @@ export class UI {
     g.fillStyle = '#ffd21f'; g.strokeStyle = '#111'; g.lineWidth = 3;
     g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.stroke(); g.fill();
     g.restore();
-    // рамка
-    g.lineWidth = 6; g.strokeStyle = '#111'; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.stroke();
+    // рамка (у розшуку — блимає червоно-синім)
+    if (alert) {
+      const col = red ? '255,43,43' : '43,107,255';
+      const gr = g.createRadialGradient(W / 2, W / 2, W / 2 - 34, W / 2, W / 2, W / 2 - 4);
+      gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(1, `rgba(${col},${radar.flash ? 0.75 : 0.5})`);
+      g.fillStyle = gr; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 6; g.strokeStyle = '#111'; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 4; g.strokeStyle = `rgb(${col})`; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 8, 0, Math.PI * 2); g.stroke();
+    } else { g.lineWidth = 6; g.strokeStyle = '#111'; g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.stroke(); }
+    this.mapWrap.classList.toggle('alert', !!alert);
+    this.mapWrap.classList.toggle('red', !!red);
     // північ
     const n = $('.north', this.mapWrap);
     const a = camYaw - Math.PI;
@@ -373,6 +423,18 @@ export class UI {
     g.fillStyle = '#111'; g.font = '900 18px Rubik, sans-serif'; g.textAlign = 'center';
     const P = state.places;
     const label = (p, t, dy = 0) => { if (!p) return; g.fillStyle = 'rgba(255,255,255,0.85)'; const w = g.measureText(t).width + 12; g.fillRect(M.tx(p.x) - w / 2, M.tz(p.z) - 13 + dy, w, 22); g.fillStyle = '#111'; g.fillText(t, M.tx(p.x), M.tz(p.z) + 4 + dy); };
+    // назви вулиць
+    if (state.streets) {
+      g.save(); g.font = 'italic 800 12px Rubik, sans-serif'; g.textAlign = 'center';
+      for (const st of state.streets) {
+        g.save(); g.translate(M.tx(st.x), M.tz(st.z)); if (st.vertical) g.rotate(-Math.PI / 2);
+        const w = g.measureText(st.name).width + 10;
+        g.fillStyle = '#1d3b8f'; g.fillRect(-w / 2, -8, w, 16); g.fillStyle = '#fff'; g.fillText(st.name, 0, 4);
+        g.restore();
+      }
+      g.restore();
+      g.font = '900 18px Rubik, sans-serif';
+    }
     label(P.square, 'Центральна площа'); label(P.mall, 'ТРЦ', 0); label(P.park, 'Парк'); label(P.hospital, 'Лікарня'); label(P.police, 'Поліція'); label(P.coop, 'Гаражі «Мотор»', -24);
     if (P.grandpa) label(P.grandpa, 'Дід', -22);
   }

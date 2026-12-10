@@ -381,6 +381,10 @@ export class Character {
     } else if (m === 'talk') {
       uaRx = -0.6 + Math.sin(this.t * 4) * 0.25; faR = -0.9; uaLx = -0.3 + Math.sin(this.t * 3.1 + 1) * 0.2; faL = -0.7;
       headX = Math.sin(this.t * 6) * 0.06; headY = Math.sin(this.t * 1.3) * 0.15;
+    } else if (m === 'phone') {
+      // телефон біля вуха, друга рука жестикулює
+      uaRx = -0.35; uaRz = -0.55; faR = -2.35; headX = 0.05; headY = Math.sin(this.t * 1.1) * 0.12;
+      uaLx = -0.25 + Math.sin(this.t * 3.3) * 0.25; faL = -0.9 + Math.sin(this.t * 4.1) * 0.2;
     } else if (m === 'cheer') {
       const j = Math.abs(Math.sin(this.t * 7));
       uaLz = 2.7 + Math.sin(this.t * 14) * 0.2; uaRz = -2.7 - Math.sin(this.t * 14) * 0.2; faL = 0; faR = 0;

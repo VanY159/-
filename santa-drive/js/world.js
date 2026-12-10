@@ -11,6 +11,14 @@ export const K = {
 const { GRID, ROADS, RHW, BE, CITY, CURB, PERIM, PR, OHW, EDGE } = K;
 
 export const SURF = { ASPHALT: 0, WALK: 1, SNOW: 2, ICE: 3, PACKED: 4 };
+
+// Назви вулиць (для радіо поліції й підказки на мапі). X — вулиці зі сталою x (із заходу на схід), Z — зі сталою z (з півдня на північ)
+const ST_X = ['Західна', 'Ялинкова', 'Сніжна', 'Різдвяна', 'Морозна', 'Зоряна', 'Східна'];
+const ST_Z = ['Південна', 'Кришталева', 'Пряникова', 'Святкова', 'Іскриста', 'Хуртовинна', 'Північна'];
+const stLoc = (n) => n.slice(0, -1) + 'ій';   // «на Сніжній»
+const stGen = (n) => n.slice(0, -1) + 'ої';   // «біля Сніжної»
+// Квартали з провулками («закапелками») — ключі bi,bj
+const ALLEY_BLOCKS = new Set(['1,3', '2,1', '4,2', '3,4']);
 export const SURF_MU = [1.0, 0.85, 0.58, 0.13, 0.8];
 
 const COL = {
@@ -173,6 +181,8 @@ export class World {
     this.places = {};
     this.dynamicMeshes = [];
     this.tmpQ = [];
+    this.alleys = [];
+    this.losQ = [];
   }
 
   // ===================== висоти та поверхні =====================
@@ -534,6 +544,7 @@ export class World {
       if (key === '4,4') { this.slab(cx, cz); this.blockPark(cx, cz); continue; }
       if (key === '1,4') { this.slab(cx, cz); this.blockHospital(cx, cz); continue; }
       if (key === '4,1') { this.slab(cx, cz); this.blockPolice(cx, cz); continue; }
+      if (ALLEY_BLOCKS.has(key)) { this.slab(cx, cz, COL.snow, false); this.blockAlleys(cx, cz, bi * 7 + bj); continue; }
       if (ring < 2) {
         this.slab(cx, cz, COL.snow, false);
         const t = r.pick(['slabs', 'towers', 'shops', 'slabs', 'lshape']);
@@ -1038,24 +1049,199 @@ export class World {
     this.places.police = { x: cx, z: cz + 40 };
   }
 
+  // ---------- квартал старих складів із провулками ----------
+  // Провулки зі зламами: наскрізь не прострелюються поглядом, тож тут можна загубити поліцію
+  blockAlleys(cx, cz, seed) {
+    const r = new RNG(9100 + seed * 131);
+    const b = this.B(cx, cz, 's'), e = this.B(cx, cz, 'e');
+    const y0 = CURB;
+    const R = (u0, u1, v0, v1) => [cx + u0, cx + u1, cz + v0, cz + v1];
+    // вільні зони: двір і чотири провулки (світові межі)
+    const free = [R(-18, 18, -7, 7), R(-15, -9, 7, 49), R(9, 15, -49, -7), R(-49, -18, 1, 7), R(18, 49, -7, -1)];
+    // в'їзди з вулиць — тут не ставимо ліхтарів, дерев і паркомісць
+    this.alleyGates = this.alleyGates || [];
+    this.alleyGates.push([cx - 12, cz + 57], [cx + 12, cz - 57], [cx - 57, cz + 4], [cx + 57, cz - 4]);
+    for (const f of free) { this.alleys.push(f); this.paved.push(f); }
+    // підлога: темний асфальт зі сніговими валами під стінами
+    for (const [x0, x1, z0, z1] of free) {
+      b.block((x0 + x1) / 2, CURB - 0.03, (z0 + z1) / 2, x1 - x0, 0.045, z1 - z0, 0x3b414e);
+    }
+    // будівлі
+    const BR = [0x9c4a3c, 0x7f3b31, 0x8a6a58, 0x6e6a72, 0xa0583f, 0x5f6b78];
+    const bld = [R(-48, -15, 7, 27), R(-48, -15, 27, 48), R(-9, 18, 7, 48), R(18, 48, -1, 22), R(18, 48, 22, 48),
+      R(-48, -18, -48, -20), R(-48, -18, -20, 1), R(-18, 9, -48, -7), R(15, 48, -48, -7)];
+    for (const [x0, x1, z0, z1] of bld) {
+      const w = x1 - x0, d = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+      const floors = r.int(3, 6), H = floors * 3;
+      const col = r.pick(BR);
+      this.facadeBox(x, y0, z, w, d, H, col, 0, r.int(0, 7) / 8, r.int(0, 7) / 8);
+      b.prim(UNIT.box, x, y0 + H + 0.2, z, w + 0.3, 0.4, d + 0.3, 0x3f4552);
+      b.prim(UNIT.box, x, y0 + H + 0.45, z, w - 0.3, 0.12, d - 0.3, COL.snow);
+      b.prim(UNIT.box, x, y0 + 0.25, z, w + 0.15, 0.5, d + 0.15, 0x4b4f5a);
+      // на дахах: вентиляція, водонапірний бак
+      for (let k = 0; k < 3; k++) b.prim(UNIT.box, x + r.range(-w / 3, w / 3), y0 + H + 0.9, z + r.range(-d / 3, d / 3), r.range(1, 2.2), 1, r.range(1, 2.2), 0x80889a);
+      if (r.chance(0.5)) { const tx = x + r.range(-w / 4, w / 4), tz = z + r.range(-d / 4, d / 4); b.cyl(tx, y0 + H + 0.4, tz, 1.3, 2.6, 0x6b4a33, 10); b.cone(tx, y0 + H + 3, tz, 1.45, 0.8, 0x4a3324, 10); }
+      this.addBox(x0, x1, z0, z1, H, 'apt');
+    }
+    // сходи пожежної евакуації на стінах уздовж провулків
+    const fireEscape = (x, z, ry, floors) => {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      const T = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs];
+      for (let f = 1; f <= floors; f++) {
+        const [px, pz] = T(0, 0.75);
+        b.prim(UNIT.box, px, y0 + f * 3, pz, 3.2, 0.08, 1.3, 0x2b2e36, ry);
+        const [rx, rz] = T(0, 1.38);
+        b.prim(UNIT.box, rx, y0 + f * 3 + 0.5, rz, 3.2, 0.06, 0.06, 0x2b2e36, ry);
+        const [sx, sz] = T(f % 2 ? 0.6 : -0.6, 0.75);
+        b.prim(UNIT.box, sx, y0 + f * 3 - 1.5, sz, 0.9, 0.08, 3.4, 0x2b2e36, ry, 0, f % 2 ? 0.75 : -0.75);
+      }
+    };
+    fireEscape(cx - 15, cz + 18, Math.PI / 2, 3); fireEscape(cx - 9, cz + 34, -Math.PI / 2, 3);
+    fireEscape(cx + 15, cz - 26, -Math.PI / 2, 3); fireEscape(cx - 30, cz + 7, 0, 2); fireEscape(cx + 33, cz - 1, 0, 2);
+    // реквізит провулків: контейнери, ящики, мішки, графіті, світло
+    const props = [];
+    const dumpster = (x, z, ry) => {
+      const c = r.pick([0x2f6b3a, 0x2a4f8a, 0x7a3b2a]);
+      b.prim(UNIT.box, x, y0 + 0.62, z, 1.9, 1.15, 1.25, c, ry);
+      b.prim(UNIT.box, x, y0 + 1.24, z, 2.0, 0.1, 1.35, 0x22262e, ry, 0.08);
+      b.prim(UNIT.box, x, y0 + 1.32, z, 1.8, 0.06, 1.1, COL.snow, ry);
+      const hw = Math.abs(Math.cos(ry)) > 0.5 ? 0.97 : 0.65, hd = Math.abs(Math.cos(ry)) > 0.5 ? 0.65 : 0.97;
+      this.addBox(x - hw, x + hw, z - hd, z + hd, 1.4, 'prop');
+      props.push([x, z]);
+    };
+    const crates = (x, z) => {
+      const n = r.int(2, 4);
+      for (let k = 0; k < n; k++) b.prim(UNIT.box, x + (k % 2) * 0.9 - 0.45, y0 + 0.4 + Math.floor(k / 2) * 0.8, z + r.range(-0.1, 0.1), 0.8, 0.8, 0.8, r.pick([0x9b7442, 0x8a6238, 0xa8814f]), r.range(-0.2, 0.2));
+      this.addBox(x - 0.9, x + 0.9, z - 0.5, z + 0.5, 1.6, 'prop');
+    };
+    const bags = (x, z) => { for (let k = 0; k < 4; k++) b.sphere(x + r.range(-0.7, 0.7), y0 + 0.28, z + r.range(-0.5, 0.5), r.range(0.3, 0.42), 0x1d1f26, 0.8); };
+    // північний провулок: x = cx-12, ширина 6
+    dumpster(cx - 14.0, cz + 15, Math.PI / 2); crates(cx - 10.0, cz + 27); bags(cx - 14.2, cz + 33); dumpster(cx - 10.0, cz + 41, Math.PI / 2);
+    // південний: x = cx+12
+    dumpster(cx + 14.0, cz - 16, Math.PI / 2); bags(cx + 10, cz - 22); crates(cx + 14.0, cz - 31); dumpster(cx + 10.0, cz - 40, Math.PI / 2);
+    // західний: z = cz+4
+    crates(cx - 26, cz + 6.2); dumpster(cx - 38, cz + 1.8, 0); bags(cx - 44, cz + 6);
+    // східний: z = cz-4
+    dumpster(cx + 27, cz - 6.2, 0); bags(cx + 36, cz - 1.8); crates(cx + 43, cz - 6.2);
+    // двір: машина-«брухт» і ящики
+    crates(cx - 4, cz + 5.8); bags(cx + 4, cz - 5.8); dumpster(cx + 16.3, cz + 5.4, Math.PI / 2);
+    // графіті (яскраві плями на стінах уздовж провулків)
+    const graffiti = (x, z, ry, w) => {
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      for (let k = 0; k < 4; k++) {
+        const lx = r.range(-w / 2, w / 2), ly = r.range(1.0, 2.6);
+        b.prim(UNIT.box, x + lx * cs, y0 + ly, z - lx * sn, r.range(0.8, 2.4), r.range(0.3, 1.0), 0.05, r.pick([0xff3b8d, 0x3bd1ff, 0xffd23b, 0x7bff4a, 0xff7a1f, 0xb06bff]), ry, 0, r.range(-0.4, 0.4));
+      }
+    };
+    graffiti(cx - 15.05, cz + 24, Math.PI / 2, 10); graffiti(cx + 9.0 - 0.05, cz - 28, Math.PI / 2, 12); graffiti(cx - 34, cz + 0.95, 0, 12); graffiti(cx + 30, cz - 0.95, 0, 10); graffiti(cx, cz - 7.05, 0, 14);
+    // настінні ліхтарі (натрієве світло) і гірлянди поперек провулків
+    const wallLamp = (x, z, ry) => {
+      b.prim(UNIT.box, x, y0 + 4.2, z, 0.2, 0.2, 0.6, 0x2b2e36, ry);
+      e.prim(UNIT.box, x + Math.sin(ry) * 0.3, y0 + 4.05, z + Math.cos(ry) * 0.3, 0.35, 0.12, 0.35, 0xffb347, ry, 0, 0, 2.6);
+      this.addLight(x + Math.sin(ry) * 0.3, y0 + 3.9, z + Math.cos(ry) * 0.3, 0xffb347);
+    };
+    wallLamp(cx - 15, cz + 12, Math.PI / 2); wallLamp(cx - 9, cz + 30, -Math.PI / 2); wallLamp(cx - 15, cz + 44, Math.PI / 2);
+    wallLamp(cx + 9, cz - 12, Math.PI / 2); wallLamp(cx + 15, cz - 34, -Math.PI / 2);
+    wallLamp(cx - 30, cz + 7, Math.PI); wallLamp(cx + 34, cz - 7, 0); wallLamp(cx, cz + 7, Math.PI); wallLamp(cx - 6, cz - 7, 0);
+    const string = (x0, z0, x1, z1) => this.garlandLine(x0, y0 + 5.4, z0, x1, y0 + 5.4, z1, 0.4, 0.5, [0xffd27a, 0xffb347]);
+    string(cx - 15, cz + 20, cx - 9, cz + 20); string(cx - 15, cz + 37, cx - 9, cz + 37);
+    string(cx + 9, cz - 20, cx + 15, cz - 20); string(cx + 9, cz - 36, cx + 15, cz - 36);
+    string(cx - 26, cz + 1, cx - 26, cz + 7); string(cx + 26, cz - 7, cx + 26, cz - 1);
+    // вали снігу під стінами
+    for (const [x0, x1, z0, z1] of free) {
+      const w = x1 - x0, d = z1 - z0;
+      if (w < d) for (const sx of [x0 + 0.35, x1 - 0.35]) b.prim(UNIT.box, sx, y0 + 0.1, (z0 + z1) / 2, 0.7, 0.25, d - 2, COL.snow);
+      else for (const sz of [z0 + 0.35, z1 - 0.35]) b.prim(UNIT.box, (x0 + x1) / 2, y0 + 0.1, sz, w - 2, 0.25, 0.7, COL.snow);
+    }
+  }
+
+  // У провулку?
+  inAlley(x, z) {
+    for (const a of this.alleys) if (x > a[0] && x < a[1] && z > a[2] && z < a[3]) return true;
+    return false;
+  }
+  // Пряма видимість між двома точками: перевіряють лише високі перешкоди (будинки, стіни, ТРЦ)
+  losClear(x0, z0, x1, z1) {
+    const list = this.statics.query(Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1), this.losQ);
+    const dx = x1 - x0, dz = z1 - z0;
+    for (const o of list) {
+      if (o.kind !== 'box' || o.maxY < 2.4) continue;
+      let t0 = 0.001, t1 = 0.999;
+      if (Math.abs(dx) < 1e-6) { if (x0 < o.minX || x0 > o.maxX) continue; }
+      else { let a = (o.minX - x0) / dx, c = (o.maxX - x0) / dx; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); if (t0 > t1) continue; }
+      if (Math.abs(dz) < 1e-6) { if (z0 < o.minZ || z0 > o.maxZ) continue; }
+      else { let a = (o.minZ - z0) / dz, c = (o.maxZ - z0) / dz; if (a > c) [a, c] = [c, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, c); if (t0 > t1) continue; }
+      return false;
+    }
+    return true;
+  }
+  // Людська назва місця: «на перехресті Сніжної та Святкової», «на Сніжній вулиці», «у провулках біля Сніжної»…
+  placeName(x, z) {
+    if (this.inCoop(x, z)) return 'біля гаражів «Мотор»';
+    if (Math.abs(x) > CITY + 15 || Math.abs(z) > CITY + 15) return Math.abs(this.distOutRoad(x, z)) < 25 ? 'на окружній дорозі' : 'за містом';
+    const ni = (v) => { let bi = 0; for (let i = 1; i < ROADS.length; i++) if (Math.abs(ROADS[i] - v) < Math.abs(ROADS[bi] - v)) bi = i; return bi; };
+    const ix = ni(x), iz = ni(z);
+    const dx = Math.abs(x - ROADS[ix]), dz = Math.abs(z - ROADS[iz]);
+    const P = this.places;
+    const near = (p, r) => p && Math.hypot(p.x - x, p.z - z) < r;
+    if (dx < 16 && dz < 16) return `на перехресті ${stGen(ST_X[ix])} та ${stGen(ST_Z[iz])}`;
+    if (dx < 12) return `на ${stLoc(ST_X[ix])} вулиці`;
+    if (dz < 12) return `на ${stLoc(ST_Z[iz])} вулиці`;
+    const street = dx < dz ? ST_X[ix] : ST_Z[iz];
+    if (this.inAlley(x, z)) return `у провулках біля ${stGen(street)} вулиці`;
+    if (near(P.mall, 60)) return 'біля ТРЦ';
+    if (near(P.square, 55)) return 'на Центральній площі';
+    if (near(P.park, 55)) return 'у парку';
+    if (near(P.hospital, 55)) return 'біля лікарні';
+    if (near(P.police, 55)) return 'біля відділку поліції';
+    return `у дворах біля ${stGen(street)} вулиці`;
+  }
+  // Підписи вулиць для великої мапи
+  streetNames() {
+    const o = [];
+    for (let i = 0; i < ROADS.length; i++) {
+      o.push({ x: ROADS[i], z: -300, name: ST_X[i], vertical: true });
+      o.push({ x: 300, z: ROADS[i], name: ST_Z[i], vertical: false });
+    }
+    return o;
+  }
+  // Коротка назва для підказки під мінімапою
+  streetLabel(x, z) {
+    if (this.inCoop(x, z)) return 'Гаражі «Мотор»';
+    if (Math.abs(x) > CITY + 15 || Math.abs(z) > CITY + 15) return 'Окружна дорога';
+    const ni = (v) => { let bi = 0; for (let i = 1; i < ROADS.length; i++) if (Math.abs(ROADS[i] - v) < Math.abs(ROADS[bi] - v)) bi = i; return bi; };
+    const ix = ni(x), iz = ni(z);
+    const dx = Math.abs(x - ROADS[ix]), dz = Math.abs(z - ROADS[iz]);
+    if (this.inAlley(x, z)) return 'Провулки';
+    if (dx < 16 && dz < 16) return `${ST_X[ix]} / ${ST_Z[iz]}`;
+    if (dx <= dz) return `вул. ${ST_X[ix]}`;
+    return `вул. ${ST_Z[iz]}`;
+  }
+
+  nearGate(x, z, r = 6.5) {
+    if (!this.alleyGates) return false;
+    for (const g of this.alleyGates) if (Math.abs(g[0] - x) < r && Math.abs(g[1] - z) < r) return true;
+    return false;
+  }
   streetFurniture() {
     const r = this.rng;
+    const lamp = (o) => { if (!this.nearGate(o.x, o.z, 5)) this.lamps.push(o); };
     for (const X of ROADS) for (let k = 0; k < ROADS.length - 1; k++) {
       const a = ROADS[k] + RHW + 12, c = ROADS[k + 1] - RHW - 12;
       for (const side of [-1, 1]) {
         for (let t = a + (side > 0 ? 0 : 15); t <= c; t += 30) {
-          this.lamps.push({ x: X + side * 7.7, z: t, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
-          this.lamps.push({ x: t, z: X + side * 7.7, ry: side > 0 ? Math.PI : 0 });
+          lamp({ x: X + side * 7.7, z: t, ry: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
+          lamp({ x: t, z: X + side * 7.7, ry: side > 0 ? Math.PI : 0 });
         }
         // дерева на тротуарах
         for (let t = a + 7 + (side > 0 ? 0 : 15); t <= c - 3; t += 30) {
-          if (r.chance(0.7)) { this.trees.bare.push({ x: X + side * 9.9, z: t, s: r.range(0.8, 1.1), rot: r.range(0, 6) }); this.addCircle(X + side * 9.9, t, 0.3, 6, 'tree'); }
-          if (r.chance(0.7)) { this.trees.bare.push({ x: t, z: X + side * 9.9, s: r.range(0.8, 1.1), rot: r.range(0, 6) }); this.addCircle(t, X + side * 9.9, 0.3, 6, 'tree'); }
+          if (r.chance(0.7) && !this.nearGate(X + side * 9.9, t)) { this.trees.bare.push({ x: X + side * 9.9, z: t, s: r.range(0.8, 1.1), rot: r.range(0, 6) }); this.addCircle(X + side * 9.9, t, 0.3, 6, 'tree'); }
+          if (r.chance(0.7) && !this.nearGate(t, X + side * 9.9)) { this.trees.bare.push({ x: t, z: X + side * 9.9, s: r.range(0.8, 1.1), rot: r.range(0, 6) }); this.addCircle(t, X + side * 9.9, 0.3, 6, 'tree'); }
         }
         // паркомісця вздовж бордюру
         for (let t = a + 2; t <= c - 4; t += 7) {
-          if (r.chance(0.32)) this.parkSpots.push({ x: X + side * K.PARK, z: t + 3, yaw: side > 0 ? Math.PI : 0 });
-          if (r.chance(0.32)) this.parkSpots.push({ x: t + 3, z: X + side * K.PARK, yaw: side > 0 ? Math.PI / 2 : -Math.PI / 2 });
+          if (r.chance(0.32) && !this.nearGate(X + side * K.PARK, t + 3, 7)) this.parkSpots.push({ x: X + side * K.PARK, z: t + 3, yaw: side > 0 ? Math.PI : 0 });
+          if (r.chance(0.32) && !this.nearGate(t + 3, X + side * K.PARK, 7)) this.parkSpots.push({ x: t + 3, z: X + side * K.PARK, yaw: side > 0 ? Math.PI / 2 : -Math.PI / 2 });
         }
       }
     }

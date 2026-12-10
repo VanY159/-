@@ -388,6 +388,7 @@ export class Story {
     this.delivered = 0;
     this.timeLeft = DELIVERY_TIME;
     this.lastTick = 999;
+    this.chasePause = false;
     g.ui.objective('Розвези подарунки: проїжджай крізь <b>світні кільця</b>!');
     g.ui.bigMessage('ДОСТАВКА!', `${TOTAL} будинків · до Нового року ${Math.floor(DELIVERY_TIME / 60)}:${String(DELIVERY_TIME % 60).padStart(2, '0')}`, 3);
     g.audio.music && g.audio.music.setMode('drive');
@@ -743,17 +744,30 @@ export class Story {
     }
     // доставка
     if (st === 'delivery') {
-      this.timeLeft -= dt;
+      // поки тебе шукає поліція — доставка на паузі: таймер стоїть, кільця згасають
+      const chase = g.traffic.wanted > 0;
+      if (chase !== !!this.chasePause) {
+        this.chasePause = chase;
+        for (const t of this.targets) if (!t.done) t.m.group.visible = !chase;
+        if (chase) {
+          g.ui.objective('🚨 Розшук! Доставка на <b>паузі</b> — відірвись від поліції');
+          g.ui.toast('⏸ Таймер доставки на паузі, поки ти в розшуку');
+        } else {
+          g.ui.objective('Розвези подарунки: проїжджай крізь <b>світні кільця</b>!');
+          g.ui.toast('▶ Відірвався! Доставку продовжено', 'good');
+        }
+      }
+      if (!chase) this.timeLeft -= dt;
       const sec = Math.ceil(this.timeLeft);
-      if (sec <= 10 && sec !== this.lastTick && sec > 0) { this.lastTick = sec; g.audio.play('tick'); }
-      g.ui.setTimer(this.timeLeft, this.timeLeft < 30);
+      if (!chase && sec <= 10 && sec !== this.lastTick && sec > 0) { this.lastTick = sec; g.audio.play('tick'); }
+      g.ui.setTimer(this.timeLeft, this.timeLeft < 30, chase);
       g.ui.setGifts(this.delivered, this.targets.length);
-      for (const t of this.targets) {
+      if (!chase) for (const t of this.targets) {
         if (t.done) continue;
         const d = Math.hypot(pos.x - t.x, pos.z - t.z);
         if (d < (g.player.inCar ? 3.9 : 2.6)) this.deliver(t);
       }
-      if (this.timeLeft <= 0) { g.ui.setTimer(0, true); this.failDelivery(); }
+      if (!chase && this.timeLeft <= 0) { g.ui.setTimer(0, true); this.failDelivery(); }
     }
     // дід вітається
     if (!g.player.inCar) {

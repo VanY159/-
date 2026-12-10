@@ -14,6 +14,7 @@ import { Player, CameraRig } from './player.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Story } from './story.js';
+import { Radio } from './radio.js';
 import { makeOBB, obbFromVehicle, obbSet, obbVsBox, obbVsCircle, obbVsObb, resolveVehicleStatic, resolveVehicleNpc } from './collide.js';
 import { clamp, lerp, isTouch } from './util.js';
 
@@ -223,11 +224,13 @@ class Game {
 
   wire() {
     const ui = this.ui, au = this.audio;
+    this.radio = new Radio(ui, au);
+    this.traffic.police.radio = (who, text, imp) => this.radio.push(who, text, imp);
     this.peds.onEvent = (type, d) => {
       if (type === 'say') ui.bubble(d.ped, d.text, 3);
       if (type === 'hit') {
         if (d.byPlayer) {
-          this.traffic.addWanted(1, 'hit');
+          this.traffic.addWanted(1, 'hit', { x: d.ped.x, z: d.ped.z });
           this.story.stats.hits++;
           ui.pop('БАЦ!', _v.set(d.ped.x, 1.4, d.ped.z), this.camera, '#ff3b3b', 1.3);
           this.rig.shake(0.5);
@@ -247,8 +250,10 @@ class Game {
         }
       }
       if (type === 'wanted') {
-        if (d.reason === 'lost') ui.toast(d.level ? 'Поліція втрачає слід…' : 'Ти відірвався від поліції!', 'good');
+        if (d.reason === 'escaped') { ui.toast('Ти відірвався від поліції!', 'good'); au.play('ding'); }
         else if (d.reason === 'police') ui.toast('Ти протаранив поліцію!', 'bad');
+        else if (d.reason === 'witness') ui.toast('📞 Свідок здав тебе поліції!', 'bad');
+        else if (d.reason === 'chase') ui.toast('Погоня затягнулась — більше патрулів!', 'bad');
       }
       if (type === 'busted') {
         this.story.stats.busted++;
@@ -430,6 +435,9 @@ class Game {
     const kmh = Math.abs(veh.fwdSpeed) * 3.6;
     this.ui.setSpeedo(player.inCar && !story.cut, kmh, veh.gear, veh.rpm, LIMIT);
     this.ui.setWanted(this.traffic.wanted);
+    this.radio.update(dt);
+    this.locT = (this.locT || 0) - dt;
+    if (this.locT <= 0) { this.locT = 0.5; this.ui.setLocation(story.cut ? null : this.world.streetLabel(ppos.x, ppos.z)); }
     this.renderer.fx.uSpeed.value = player.inCar ? clamp((veh.speed - 18) / 22, 0, 1) : 0;
     this.renderer.fx.uHurt.value = Math.max(0, this.renderer.fx.uHurt.value - dt * 1.5);
     this.renderer.fx.uFlash.value = Math.max(0, this.renderer.fx.uFlash.value - dt * 3);
@@ -454,7 +462,7 @@ class Game {
   }
 
   toggleMap() {
-    this.ui.toggleBigMap(this.mapOpen, { markers: this.mapMarkers(), px: (this.player.inCar ? this.veh.pos : this.player.pos).x, pz: (this.player.inCar ? this.veh.pos : this.player.pos).z, heading: this.player.inCar ? this.veh.yaw : this.player.yaw, places: this.world.places });
+    this.ui.toggleBigMap(this.mapOpen, { markers: this.mapMarkers(), px: (this.player.inCar ? this.veh.pos : this.player.pos).x, pz: (this.player.inCar ? this.veh.pos : this.player.pos).z, heading: this.player.inCar ? this.veh.yaw : this.player.yaw, places: this.world.places, streets: this.world.streetNames() });
   }
 
   mapMarkers() {
@@ -471,7 +479,7 @@ class Game {
     this.mapT = 2;
     const police = this.traffic.cars.filter((c) => c.siren === 'police');
     const heading = this.player.inCar ? this.veh.yaw : this.player.yaw;
-    this.ui.drawMinimap(ppos.x, ppos.z, heading, this.rig.yaw, this.mapMarkers(), police, this.player.inCar ? null : this.veh.pos);
+    this.ui.drawMinimap(ppos.x, ppos.z, heading, this.rig.yaw, this.mapMarkers(), police, this.player.inCar ? null : this.veh.pos, this.traffic.police.radar());
   }
 
   fadeUpdate(dt) {

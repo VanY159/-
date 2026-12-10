@@ -5,6 +5,7 @@ import { TEX, toon } from './materials.js';
 import { K } from './world.js';
 import { RNG, clamp, lerp, angleDiff } from './util.js';
 import { obbSet, makeOBB, npcStatic, obbVsObb, resolveNpcNpc } from './collide.js';
+import { Police } from './police.js';
 
 const PAINTS = [0xf2f2f2, 0xb8bec9, 0x1c1d22, 0xc81d25, 0x1d4ed8, 0x1e5b3a, 0xf2c200, 0xe86a17, 0x6b1f2a, 0x3a6ea5, 0x7f8c8d, 0x2b2d42, 0xd9d4c7];
 const LIVERY_PAINT = { police: 0xf2f4f8, ambulance: 0xfff1c2, taxi: 0xffc21a, wreck: 0x7a5236 };
@@ -176,9 +177,7 @@ export class Traffic {
     this.spawnT = 0;
     this.parkT = 0;
     this.wanted = 0;
-    this.wantedT = 0;
-    this.heat = 0;
-    this.bustT = 0;
+    this.police = new Police(this, world);
     this.onEvent = null;
     this.time = 0;
     this.tmp = {};
@@ -237,6 +236,25 @@ export class Traffic {
     const s = dir > 0 ? best.s : best.e.len - best.s;
     this.placeOnEdge(car, best.e, dir, s - TRIM);
     return bd;
+  }
+
+  // Точка на смузі, найближча до (x,z), без переміщення машини
+  nearestLane(x, z) {
+    const g = this.world.graph;
+    let best = null, bd = 1e9;
+    for (const e of g.edges) {
+      for (let i = 1; i < e.pts.length; i++) {
+        const a = e.pts[i - 1], b = e.pts[i];
+        const dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz;
+        const k = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / L2, 0, 1);
+        const d = Math.hypot(x - (a[0] + dx * k), z - (a[1] + dz * k));
+        if (d < bd) { bd = d; best = { e, s: e.cum[i - 1] + Math.sqrt(L2) * k }; }
+      }
+    }
+    if (!best) return null;
+    const P = laneOf(best.e, 1);
+    const o = samplePath(P, clamp(best.s, 0, P.len), {});
+    return { x: o.x, z: o.z, d: Math.hypot(o.x - x, o.z - z) };
   }
 
   nextPath(car) {
@@ -307,9 +325,9 @@ export class Traffic {
   }
 
   // Для екстрених служб: кілька серій спроб із поступовим розширенням кільця пошуку
-  spawnNear(x, z, d0, d1) {
+  spawnNear(x, z, d0, d1, away = null) {
     for (let k = 0; k < 8; k++) {
-      const sp = this.spawnPoint(x, z, Math.max(35, d0 - k * 8), d1 + k * 35);
+      const sp = this.spawnPoint(x, z, Math.max(35, d0 - k * 8), d1 + k * 35, away);
       if (sp) return sp;
     }
     return null;
@@ -325,15 +343,17 @@ export class Traffic {
   }
 
   // ---------- екстрені служби ----------
-  addWanted(n, reason) {
+  addWanted(n, reason, pos = null) {
     if (!this.policeOn) return;
+    const prev = this.wanted;
     this.wanted = clamp(this.wanted + n, 0, 3);
-    this.wantedT = 0;
-    this.onEvent && this.onEvent('wanted', { level: this.wanted, reason });
+    this.police.alarm(reason, pos, prev);
+    this.onEvent && this.onEvent('wanted', { level: this.wanted, reason, prev });
   }
   clearWanted() {
     this.wanted = 0;
-    for (const c of this.cars) if (c.variant === 'police' && c.siren) { c.siren = null; c.chase = false; this.audio.siren(c.id, null, null, false); if (c.state === 'chase') this.snapToLane(c); }
+    // патрулі вимикають сирени й спокійно повертаються на смугу (без «телепорту»)
+    for (const c of this.cars) if (c.variant === 'police' && c.siren) { c.siren = null; c.chase = false; c.pmode = null; c.goal = null; c.sees = false; this.audio.siren(c.id, null, null, false); }
   }
 
   dispatchAmbulance(victim) {
@@ -352,13 +372,14 @@ export class Traffic {
     car.timeout = 70;
   }
 
-  spawnPolice(px, pz) {
-    const sp = this.spawnNear(px, pz, 110, 190);
+  // Патруль з'являється біля місця пошуку (x,z), але подалі від гравця (away), щоб не виринати перед очима
+  spawnPolice(x, z, away = null) {
+    const sp = this.spawnNear(x, z, 70, 170, away);
     if (!sp) return;
     const car = this.makeCar('police', 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
-    car.siren = 'police'; car.chase = true; car.speed = 12;
-    this.routePolice(car, px, pz);
+    car.siren = 'police'; car.chase = true; car.speed = 12; car.pmode = 'respond';
+    this.routePolice(car, x, z);
   }
   routePolice(car, px, pz) {
     if (car.state !== 'drive' || !car.path) return;
@@ -398,19 +419,8 @@ export class Traffic {
         }
       }
     }
-    // поліція
-    if (this.wanted > 0) {
-      let np = 0;
-      for (const c of cars) if (c.variant === 'police' && c.siren) np++;
-      if (np < Math.min(3, this.wanted) && this.rng.chance(dt * 0.5)) this.spawnPolice(px, pz);
-      let near = false;
-      for (const c of cars) if (c.variant === 'police' && c.siren && Math.hypot(c.x - px, c.z - pz) < 70) near = true;
-      this.wantedT += dt;
-      if (near) this.wantedT = Math.min(this.wantedT, 5);
-      if (this.wantedT > 22) { this.wanted--; this.wantedT = 0; this.onEvent && this.onEvent('wanted', { level: this.wanted, reason: 'lost' }); if (this.wanted === 0) this.clearWanted(); }
-    }
-
-    this.chaseLogic(dt, ctx);
+    // поліція: видимість, пошук, втеча, затримання
+    this.police.update(dt, ctx);
     for (let i = cars.length - 1; i >= 0; i--) {
       const c = cars[i];
       const dx = c.x - px, dz = c.z - pz, dist = Math.hypot(dx, dz);
@@ -487,7 +497,7 @@ export class Traffic {
       setTimeout(() => this.audio.play('horn', { pos: _p.set(c.x, 1, c.z), dur: 0.7, pitch: 0.9 + (c.id % 5) * 0.05 }), 500);
       this.onEvent && this.onEvent('bump', { car: c, imp });
     }
-    if (c.variant === 'police' && imp > 3 && atFault) this.addWanted(1, 'police');
+    if (c.variant === 'police' && imp > 3 && atFault) this.addWanted(1, 'police', { x: c.x, z: c.z });
   }
 
   remove(c) {
@@ -620,12 +630,19 @@ export class Traffic {
       const d = Math.hypot(tx - c.x, tz - c.z);
       desired = d < 7 ? 0 : Math.min(12, d * 0.6);
       if (d < 7.5 && c.speed < 0.8) { c.state = 'treat'; c.treatT = 5; this.onEvent && this.onEvent('ambulance', { car: c }); return; }
+    } else if (!c.siren || c.goal) {
+      // їзда до точки: ОВМ (останнє відоме місце) або повернення на смугу
+      if (!c.siren && !c.goal) { const lp = this.nearestLane(c.x, c.z); c.goal = lp ? { x: lp.x, z: lp.z, lane: true } : null; }
+      if (!c.goal) { this.snapToLane(c); return; }
+      tx = c.goal.x; tz = c.goal.z;
+      const d = Math.hypot(tx - c.x, tz - c.z);
+      if (c.goal.lane && d < 3.5) { this.snapToLane(c); c.goal = null; return; }
+      desired = c.goal.lane ? Math.min(9, d * 1.2 + 2) : Math.min(24, Math.sqrt(2 * 6.5 * Math.max(0, d - 2)) + 3);
     } else {
       tx = ctx.px + (ctx.pvx || 0) * 0.5; tz = ctx.pz + (ctx.pvz || 0) * 0.5;
       // крива гальмування: встигнути зупинитися за ~5 м від гравця, а не таранити його
       desired = Math.min(27, Math.sqrt(2 * 6.5 * Math.max(0, dist - 5)) + (ctx.pspeed || 0) * 0.8);
       if (dist < 6) desired = Math.max(0, dist - 4) * 2;
-      if (dist > 90) { this.snapToLane(c); this.routePolice(c, ctx.px, ctx.pz); return; }
     }
     const want = Math.atan2(tx - c.x, tz - c.z);
     const da = angleDiff(c.yaw, want);
@@ -646,24 +663,5 @@ export class Traffic {
     const hit = npcStatic(this.world, c, obbSet(this.obbA, c.x, c.z, c.yaw, c.hw, c.hl));
     if (hit > 0.5) { c.speed *= 0.6; }
     if (hit > 4) this.audio.play('crash', { pos: _p.set(c.x, 0.5, c.z), k: hit / 15 });
-  }
-
-  // Переслідування: перемкнути поліцію у вільну їзду, коли близько
-  chaseLogic(dt, ctx) {
-    let busting = false;
-    for (const c of this.cars) {
-      if (c.variant !== 'police' || !c.siren || !c.chase) continue;
-      const d = Math.hypot(c.x - ctx.px, c.z - ctx.pz);
-      if (c.state === 'drive') {
-        if (d < 50) { c.state = 'chase'; c.route = null; }
-        else { c.reroute = (c.reroute || 0) - dt; if (c.reroute <= 0) { c.reroute = 3; this.routePolice(c, ctx.px, ctx.pz); } }
-      }
-      if (d < 9 && ctx.pspeed < 2.5) busting = true;
-    }
-    if (busting) {
-      this.bustT += dt;
-      if (this.bustT > 2.2) { this.bustT = 0; this.onEvent && this.onEvent('busted', {}); this.clearWanted(); }
-    } else this.bustT = Math.max(0, this.bustT - dt);
-    return this.bustT;
   }
 }

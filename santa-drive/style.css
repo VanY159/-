@@ -42,7 +42,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 /* HUD */
 .hud { position: fixed; inset: 0; }
 .caption { position: absolute; background: var(--yel); border: 4px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); font: italic 900 clamp(14px, 1.7vw, 20px)/1.2 Rubik, sans-serif; padding: 8px 14px; }
-.obj { left: 18px; top: 16px; max-width: min(520px, 60vw); transform: rotate(-1deg); }
+.obj { left: 18px; top: 16px; max-width: min(520px, calc(50vw - 130px)); transform: rotate(-1deg); }
 .obj.bump { animation: pop 0.45s cubic-bezier(.2, 1.6, .4, 1); }
 .obj b { color: #c4141b; }
 .checklist { position: absolute; left: 18px; top: 86px; background: var(--paper); border: 4px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 8px 14px; font: 700 15px Rubik, sans-serif; display: flex; flex-direction: column; gap: 5px; }
@@ -67,6 +67,18 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 .speedo.red .rpm { animation: pulse 0.15s infinite alternate; }
 .minimap { position: absolute; left: 18px; bottom: 18px; width: 220px; height: 220px; filter: drop-shadow(5px 5px 0 var(--ink)); }
 .minimap canvas { width: 100%; height: 100%; }
+.minimap.alert { filter: drop-shadow(5px 5px 0 var(--ink)) drop-shadow(0 0 14px #2b6bff); }
+.minimap.alert.red { filter: drop-shadow(5px 5px 0 var(--ink)) drop-shadow(0 0 14px #ff2b2b); }
+.loc { position: absolute; left: 18px; bottom: 250px; background: #1d3b8f; color: #fff; border: 3px solid var(--ink); border-radius: 6px; box-shadow: 3px 3px 0 var(--ink); padding: 3px 12px; font: 800 14px Rubik, sans-serif; letter-spacing: 0.3px; outline: 2px solid #fff; outline-offset: -6px; }
+.loc.bump { animation: pop 0.35s cubic-bezier(.2, 1.6, .4, 1); }
+.radio { position: absolute; left: 18px; bottom: 292px; width: min(380px, 44vw); background: #10141f; color: #e9f0ff; border: 4px solid var(--ink); border-radius: 12px; box-shadow: 5px 5px 0 var(--ink); padding: 7px 12px 9px; font: 700 15px/1.3 Rubik, sans-serif; transform: rotate(-0.6deg); }
+.radio.in { animation: slidein 0.25s ease-out; }
+.radio .rh { display: flex; align-items: center; gap: 7px; font: italic 900 13px Rubik, sans-serif; text-transform: uppercase; letter-spacing: 0.6px; color: #9fc0ff; margin-bottom: 3px; }
+.radio.disp .rh { color: #ffd21f; }
+.radio .led { width: 10px; height: 10px; border-radius: 50%; background: #ff2b2b; box-shadow: 0 0 8px #ff2b2b; animation: rled 0.5s steps(1) infinite; }
+@keyframes rled { 50% { background: #2b6bff; box-shadow: 0 0 8px #2b6bff; } }
+.radio .rt { font-family: 'Courier New', monospace; font-weight: 700; }
+.timer.paused { background: #dfe7ff; color: #4a5a85; }
 .minimap .north { position: absolute; left: 50%; top: 50%; margin: -12px 0 0 -12px; width: 24px; height: 24px; border: 3px solid var(--ink); border-radius: 50%; background: var(--red); color: #fff; font: 900 10px/18px Rubik, sans-serif; text-align: center; }
 .prompt { position: fixed; left: 50%; bottom: 26%; transform: translateX(-50%); background: #fff; border: 4px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); border-radius: 12px; padding: 8px 18px; font: italic 900 20px Rubik, sans-serif; white-space: nowrap; }
 .prompt .hold { height: 10px; margin-top: 6px; border: 3px solid var(--ink); border-radius: 6px; overflow: hidden; background: #eee; }
@@ -118,6 +130,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 .touch:not(.car) .b-gas, .touch:not(.car) .b-brake, .touch:not(.car) .b-hand { display: none; }
 .touch.car .b-jump { display: none; }
 .touch ~ .hud .minimap, body.touchdev .minimap { width: 150px; height: 150px; }
+body.touchdev .loc { bottom: 178px; } body.touchdev .radio { bottom: 218px; }
 
 .fatal { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #121a44; color: #fff; text-align: center; padding: 20px; z-index: 50; }
 
@@ -130,6 +143,8 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 @media (max-width: 700px) {
   .speedo { width: 140px; right: 10px; bottom: auto; top: 70px; } .speedo .spd { font-size: 42px; } .speedo .gear { width: 34px; height: 34px; font: italic 900 22px/28px Rubik; }
   .minimap { width: 130px; height: 130px; left: auto; right: 10px; top: 170px; bottom: auto; }
+  .loc { left: auto; right: 10px; top: 306px; bottom: auto; font-size: 11px; }
+  .radio { left: 10px; top: 128px; bottom: auto; width: 62vw; font-size: 12px; }
   .timer { font-size: 32px; min-width: 130px; } .gifts { top: 70px; font-size: 18px; }
   .obj { max-width: 55vw; font-size: 13px; } .checklist { font-size: 12px; top: 74px; }
   .stars { font-size: 28px; }

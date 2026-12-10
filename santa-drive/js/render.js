@@ -34,7 +34,7 @@ precision highp float;
 uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tBloomA; uniform sampler2D tBloomB;
 uniform vec2 uRes; uniform float uNear; uniform float uFar; uniform float uTime;
 uniform float uSpeed; uniform float uFlash; uniform vec3 uFlashColor; uniform float uLineW;
-uniform float uBloom; uniform float uExposure; uniform float uHalftone; uniform float uFade; uniform float uHurt;
+uniform float uBloom; uniform float uExposure; uniform float uFade; uniform float uHurt;
 varying vec2 vUv;
 
 float invDist(vec2 uv){
@@ -69,16 +69,6 @@ void main(){
 
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(vec3(l), col, 1.22);
-
-  // півтонові крапки в тінях (друкований комікс)
-  vec2 hp = gl_FragCoord.xy / (4.5 * uLineW);
-  hp = mat2(0.7071, -0.7071, 0.7071, 0.7071) * hp;
-  vec2 f = fract(hp) - 0.5;
-  float dd = length(f);
-  float tone = smoothstep(0.42, 0.06, l) * step(0.015, l);
-  float dotR = tone * 0.42;
-  float dotMask = 1.0 - smoothstep(dotR - 0.06, dotR + 0.06, dd);
-  col *= 1.0 - dotMask * 0.32 * uHalftone;
 
   // контур
   col = mix(col, vec3(0.015, 0.012, 0.03), edge * 0.94);
@@ -138,7 +128,7 @@ export class ComicRenderer {
         tColor: { value: this.rtScene.texture }, tDepth: { value: dt }, tBloomA: { value: this.rtA.texture }, tBloomB: { value: this.rtC.texture },
         uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.15 }, uFar: { value: 1500 }, uTime: { value: 0 },
         uSpeed: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(1, 1, 1) }, uLineW: { value: 1 },
-        uBloom: { value: 1.0 }, uExposure: { value: 1.0 }, uHalftone: { value: 1.0 }, uFade: { value: 0 }, uHurt: { value: 0 },
+        uBloom: { value: 1.0 }, uExposure: { value: 1.0 }, uFade: { value: 0 }, uHurt: { value: 0 },
       } });
     this.fx = this.compMat.uniforms;
     this.w = 0; this.h = 0;

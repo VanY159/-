@@ -366,9 +366,41 @@ export class GameAudio {
     else P.setPosition(pos.x, pos.y, pos.z);
   }
 
+  // ---------- рація поліції ----------
+  // Шипіння ефіру + «чірп» на початку/в кінці, голос — синтез мови (або «бурмотіння» через фільтр рації)
+  radio(text, o = {}) {
+    if (!this.ready) return 0;
+    const c = this.ctx, t = c.currentTime;
+    const dur = 0.9 + text.length * 0.058;
+    const bus = c.createGain(); bus.gain.value = 0.55; bus.connect(this.sfx);
+    const chirp = (at, f0, f1) => {
+      const os = c.createOscillator(); os.type = 'square';
+      os.frequency.setValueAtTime(f0, at); os.frequency.linearRampToValueAtTime(f1, at + 0.07);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.09, at + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      os.connect(g); g.connect(bus); os.start(at); os.stop(at + 0.1);
+    };
+    const hiss = (at, len, vol) => {
+      const n = this.noise(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 0.7;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + 0.02); g.gain.setValueAtTime(vol, at + len - 0.05); g.gain.linearRampToValueAtTime(0.0001, at + len);
+      n.connect(bp); bp.connect(g); g.connect(bus); n.start(at); n.stop(at + len + 0.05);
+    };
+    chirp(t, 1250, 1650);
+    hiss(t + 0.02, 0.18, 0.12);
+    hiss(t + 0.15, dur, 0.022);
+    hiss(t + dur + 0.1, 0.22, 0.13);
+    chirp(t + dur + 0.12, 1650, 1100);
+    // голос
+    this.say(text, { pitch: o.pitch || 0.85, rate: 1.12, important: true, radio: true, volume: 0.95 });
+    return dur + 0.4;
+  }
+
   // ---------- голоси ----------
   say(text, o = {}) {
     if (!this.ready) return 0;
+    text = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
+    if (!text) return 0;
+    if (this.radioUntil && performance.now() < this.radioUntil && !o.radio) o = { ...o, important: false };
+    if (o.radio) this.radioUntil = performance.now() + 600 + text.length * 60;
     const now = performance.now();
     const dur = 0.4 + text.length * 0.055;
     let spoke = false;
@@ -398,8 +430,16 @@ export class GameAudio {
 
   // «Мовлення» склад за складом, якщо немає синтезатора мови
   babble(text, o = {}) {
-    const out = this.dest(o.pos, 4, 1.4);
     const c = this.ctx;
+    let out = this.dest(o.pos, 4, 1.4);
+    if (o.radio) {
+      // звук рації: вузька смуга + легке перевантаження
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.1;
+      const ws = c.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 3); } ws.curve = cv;
+      const g = c.createGain(); g.gain.value = 0.7;
+      bp.connect(ws); ws.connect(g); g.connect(this.sfx);
+      out = bp;
+    }
     const base = (o.pitch || 1) * (o.kid ? 330 : 165);
     const syl = Math.min(22, Math.max(2, Math.round(text.replace(/[^а-яіїєґa-z]/gi, '').length / 2.6)));
     const vowels = [[800, 1200], [400, 2000], [300, 2300], [500, 900], [350, 700]];
