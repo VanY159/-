@@ -72,6 +72,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:1
 kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
 @media(max-width:600px){:root{--gw:calc(100vw - 8px)}h1{font-size:18px}.sub{display:none}#feed{display:none}button{padding:8px 11px;font-size:14px}}
 @media(max-width:700px),(orientation:portrait){header,.hint,#feed,#tFull{display:none}#wrap{position:fixed;inset:0;width:auto;aspect-ratio:auto;border-radius:0;box-shadow:none}#tools{gap:5px;padding-inline:4px}#tools button{font-size:13px;padding:6px 8px;min-width:44px}.card{font-size:15px;padding:16px}.card h2{font-size:21px}#hud{font-size:11px;padding:6px}#toast{bottom:auto;top:24%}.chip{padding:.3em .6em}.bar{width:72px;height:5px}.big{font-size:1.1em}}
+@media(max-width:400px){#tools{gap:4px}#tools button{font-size:12px;padding:6px 6px;min-width:40px}#tools #tShot{width:52px;height:52px;min-width:52px}}
 @media(prefers-reduced-motion:reduce){.cm,.ts{animation:none}}
 </style>
 </head>
@@ -110,7 +111,8 @@ const W=960,H=600,G=505;
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
 let DPR=1,L={s:1,VW:W,offX:0,cw:W,ch:H};
 function fit(){const r=cv.getBoundingClientRect();DPR=Math.min(2,devicePixelRatio||1);cv.width=Math.max(1,Math.round(r.width*DPR));cv.height=Math.max(1,Math.round(r.height*DPR));lay()}
-function lay(){const cw=cv.clientWidth||W,ch=cv.clientHeight||H;let s=ch/H,offY=0;if(narrow()){s=Math.min(ch/H,cw/600);offY=Math.max(0,ch-108-G*s)}L={cw,ch,s,offY,VW:Math.min(W,cw/s),offX:Math.max(0,(cw-W*s)/2)};if(S.mode)S.camX=cl(S.camX||0,0,W-L.VW)}
+function lay(){const cw=cv.clientWidth||W,ch=cv.clientHeight||H;let s=ch/H,offY=0;if(narrow()){s=Math.min(ch/H,cw/600);const cr=cv.getBoundingClientRect(),tb=$('tools').getBoundingClientRect(),tools=Math.max(0,cr.bottom-tb.top);mc.style.bottom=(tools+6)+'px';offY=Math.max(0,ch-tools-46-G*s)}else mc.style.bottom='';L={cw,ch,s,offY,VW:Math.min(W,cw/s),offX:Math.max(0,(cw-W*s)/2)};if(S.mode)S.camX=cl(S.camX||0,0,W-L.VW)}
+const mc=document.getElementById('mini'),mxc=mc.getContext('2d');
 const narrow=()=>matchMedia('(max-width:700px),(orientation:portrait)').matches;
 const $=id=>document.getElementById(id);
 const R=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -398,7 +400,6 @@ shot.addEventListener('pointerdown',e=>{e.preventDefault();if(S.paused||S.mode!=
 const shotUp=()=>{shot.classList.remove('rec');if(S.tool==='mic'&&S.mic){S.mic=false;finishMic()}};
 shot.addEventListener('pointerup',shotUp);shot.addEventListener('pointerleave',shotUp);shot.addEventListener('pointercancel',shotUp);
 shot.addEventListener('contextmenu',e=>e.preventDefault());
-const mc=$('mini'),mxc=mc.getContext('2d');
 mc.addEventListener('pointerdown',e=>{const r=mc.getBoundingClientRect();S.camX=cl((e.clientX-r.left)/r.width*W-L.VW/2,0,W-L.VW);S.px=L.cw/2;if(S.py==null)S.py=L.offY+420*L.s;syncF()});
 function mini(){const show=L.VW<W-1&&S.mode==='play';mc.style.display=show?'block':'none';if(!show)return;const w=mc.clientWidth,h=mc.clientHeight;if(mc.width!==Math.round(w*DPR)){mc.width=Math.round(w*DPR);mc.height=Math.round(h*DPR)}
  const c=mxc;c.setTransform(DPR,0,0,DPR,0,0);c.clearRect(0,0,w,h);c.fillStyle='#0b0c1cd0';rr(c,0,0,w,h,h/2);c.fill();const k=w/W;
