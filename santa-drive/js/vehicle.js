@@ -15,7 +15,8 @@ function torque(rpm) {
   }
   return TQ[TQ.length - 1][1];
 }
-const pac = (a) => Math.sin(1.55 * Math.atan(9.5 * a));
+// пологий спад після піку — занос не переходить у некерований розворот
+const pac = (a) => Math.sin(1.35 * Math.atan(8 * a));
 
 const _m = new THREE.Matrix4(), _side = new THREE.Vector3(), _up = new THREE.Vector3(), _fwd = new THREE.Vector3();
 const F = new THREE.Vector3(), T = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -89,7 +90,12 @@ export class Vehicle {
     const slipAng = Math.abs(Math.atan2(this.vel.dot(_side), Math.abs(this.fwdSpeed) + 0.5));
     let maxS = 0.62 / (1 + v * 0.045);
     if (v > 4 && slipAng > 0.15) maxS = Math.max(maxS, 0.5);
-    const target = inp.steer * maxS;
+    let target = inp.steer * maxS;
+    // допомога контрруллям: колеса тягнуться за напрямком руху, коли авто ковзає
+    if (v > 4 && inp.handbrake < 0.5 && this.fwdSpeed > 0) {
+      const beta = Math.atan2(this.vel.dot(_side), Math.abs(this.fwdSpeed));
+      if (Math.abs(beta) > 0.12) target = clamp(target + (beta - Math.sign(beta) * 0.12) * 0.55, -0.62, 0.62);
+    }
     const rate = 2.8;
     this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
 
@@ -243,7 +249,7 @@ export class Vehicle {
       wh.vL = vL;
       const mu = SURF_MU[wh.surf];
       const Fz = wh.fz;
-      const maxF = mu * Fz;
+      const maxF = mu * Fz * (isRear ? 1.12 : 1);
       const sa = Math.atan2(vS, Math.max(Math.abs(vL), 2.5));
       let Fy = -maxF * pac(sa);
       let Fx = 0, slide = 0;
@@ -267,7 +273,7 @@ export class Vehicle {
         Fx += -vL * 6;
         wh.omega = isRear && this.spinning ? this.ws : vL / R;
       }
-      if (isRear && this.spinning) { Fy *= 0.55; slide += Math.abs(this.ws * R - vL); }
+      if (isRear && this.spinning) { Fy *= 0.8; slide += Math.abs(this.ws * R - vL); }
       if (Math.abs(sa) > 0.13) slide += Math.abs(vS) * 0.9;
       const tot = Math.hypot(isRear ? Fx / 1.22 : Fx, Fy);
       const lim = maxF * 1.02;
@@ -281,8 +287,15 @@ export class Vehicle {
     }
     this.rearV = rearN ? rearVsum / rearN : this.vel.dot(_fwd);
 
-    // аеродинаміка
+    // стабілізація (як ESP): гасить зайве обертання, якщо не тягнуть ручник
     const v = this.vel.length();
+    if (inp.handbrake < 0.5 && v > 3) {
+      const wy = this.w.dot(_up);
+      const want = (this.fwdSpeed * Math.tan(this.steer)) / this.t.wb;
+      const ex = wy - want;
+      if (Math.abs(ex) > 0.15) T.addScaledVector(_up, -(ex - Math.sign(ex) * 0.15) * this.Ib.y * 4.5);
+    }
+    // аеродинаміка
     F.addScaledVector(this.vel, -0.4 * v);
     F.addScaledVector(_up, -0.8 * v * v);
 
