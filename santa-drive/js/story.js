@@ -256,7 +256,7 @@ export class Story {
     this.save();
     this.garageMarker.visible = true;
     this.g.ui.objective('Знайди <b>гараж №13</b> у кооперативі «Мотор» — на заході міста');
-    this.g.ui.toast('Біжи — Shift. Мапа — N/Tab. Маркер показує шлях.');
+    this.g.ui.toast(this.g.input.touch ? 'Джойстик до краю — біг. 🗺 — мапа. Маркер показує шлях.' : 'Біжи — Shift. Мапа — N/Tab. Маркер показує шлях.');
   }
 
   openDoor(instant = false) {

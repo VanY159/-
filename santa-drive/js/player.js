@@ -234,7 +234,10 @@ export class CameraRig {
       cam.position.x += Math.sin(t * 53) * s; cam.position.y += Math.sin(t * 61 + 1) * s; cam.position.z += Math.sin(t * 47 + 2) * s;
     }
     cam.lookAt(this.look);
-    if (Math.abs(cam.fov - this.fov) > 0.05) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+    // вертикальний екран: ширший кут, щоб бачити дорогу з боків
+    const a = cam.aspect, fm = a < 1.2 ? Math.min(1.45, 1 + (1.2 / a - 1) * 0.42) : 1;
+    const f = Math.min(100, this.fov * fm);
+    if (Math.abs(cam.fov - f) > 0.05) { cam.fov = f; cam.updateProjectionMatrix(); }
   }
 }
 

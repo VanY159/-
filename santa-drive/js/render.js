@@ -137,8 +137,10 @@ export class ComicRenderer {
   setSize(cssW, cssH) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const s = this.quality.scale;
-    const w = Math.max(320, Math.round(cssW * dpr * s));
-    const h = Math.max(180, Math.round(cssH * dpr * s));
+    // мінімальна роздільність — однаково по обох осях, щоб у вертикальному режимі пікселі не розтягувались
+    const k = Math.max(1, 300 / Math.max(1, Math.min(cssW, cssH) * dpr * s));
+    const w = Math.round(cssW * dpr * s * k);
+    const h = Math.round(cssH * dpr * s * k);
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
     this.renderer.setSize(w, h, false);

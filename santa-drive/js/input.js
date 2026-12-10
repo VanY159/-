@@ -25,7 +25,7 @@ export class Input {
       if (this.locked) { this.mdx += e.movementX; this.mdy += e.movementY; }
       else if (this.drag) { this.mdx += e.movementX; this.mdy += e.movementY; }
     });
-    canvas.addEventListener('mousedown', (e) => { if (!this.touch) this.drag = true; });
+    canvas.addEventListener('mousedown', (e) => { if (!this.touch) this.drag = true; this.press('Tap'); });
     window.addEventListener('mouseup', () => { this.drag = false; });
     canvas.addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -45,11 +45,11 @@ export class Input {
   // Сенсорне керування (створюється в UI)
   bindTouch(root) {
     const stick = root.querySelector('.stick'), knob = root.querySelector('.knob');
-    let sid = null, sx = 0, sy = 0;
-    const R = 55;
+    let sid = null, sx = 0, sy = 0, R = 55;
     stick.addEventListener('touchstart', (e) => {
       const t = e.changedTouches[0]; sid = t.identifier;
       const r = stick.getBoundingClientRect(); sx = r.left + r.width / 2; sy = r.top + r.height / 2;
+      R = Math.max(36, r.width * 0.37); // радіус ходу — від реального розміру джойстика
       move(t); e.preventDefault();
     }, { passive: false });
     const move = (t) => {
@@ -75,6 +75,7 @@ export class Input {
     // камера: тягнути по полотну
     this.canvas.addEventListener('touchstart', (e) => {
       const t = e.changedTouches[0];
+      this.press('Tap');
       if (this.camId == null) { this.camId = t.identifier; this.camX = t.clientX; this.camY = t.clientY; }
       e.preventDefault();
     }, { passive: false });
@@ -92,6 +93,8 @@ export class Input {
       el.addEventListener('touchstart', (e) => { this.press(code); this.keys.add(code); el.classList.add('on'); e.preventDefault(); e.stopPropagation(); }, { passive: false });
       el.addEventListener('touchend', () => { this.keys.delete(code); el.classList.remove('on'); });
     };
+    const fs = root.querySelector('.b-fs');
+    if (fs) fs.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(); }, { passive: false });
     tap('.b-enter', 'KeyF'); tap('.b-horn', 'KeyH'); tap('.b-jump', 'Space'); tap('.b-map', 'KeyN'); tap('.b-pause', 'Escape'); tap('.b-reset', 'KeyR');
   }
 
@@ -133,4 +136,15 @@ export class Input {
   }
 
   endFrame() { this.pressed.clear(); this.mdx = 0; this.mdy = 0; this.wheel = 0; }
+}
+
+// Повний екран (на телефоні звільняє місце від панелей браузера)
+export function toggleFullscreen(force) {
+  const d = document, el = d.documentElement;
+  const on = !!(d.fullscreenElement || d.webkitFullscreenElement);
+  const want = force === undefined ? !on : force;
+  try {
+    if (want && !on) { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(() => { }); }
+    else if (!want && on) { const p = (d.exitFullscreen || d.webkitExitFullscreen).call(d); if (p && p.catch) p.catch(() => { }); }
+  } catch (e) { /* браузер не дозволив */ }
 }

@@ -17,15 +17,19 @@ export class UI {
   constructor(root) {
     this.root = root;
     this.hud = el('div', 'hud hidden', null, root);
-    this.obj = el('div', 'caption obj hidden', '', this.hud);
-    this.check = el('div', 'checklist hidden', '', this.hud);
-    this.timer = el('div', 'timer hidden', '', this.hud);
-    this.gifts = el('div', 'gifts hidden', '', this.hud);
-    this.stars = el('div', 'stars hidden', '', this.hud);
+    // верхні зони: на ПК — кути/центр, на телефоні вертикально — одна колонка
+    this.top = el('div', 'hud-top', null, this.hud);
+    this.tc = el('div', 'hud-tc', null, this.top);
+    this.tl = el('div', 'hud-tl', null, this.top);
+    this.obj = el('div', 'caption obj hidden', '', this.tl);
+    this.check = el('div', 'checklist hidden', '', this.tl);
+    this.timer = el('div', 'timer hidden', '', this.tc);
+    this.gifts = el('div', 'gifts hidden', '', this.tc);
+    this.stars = el('div', 'stars hidden', '', this.tc);
     this.speedo = el('div', 'speedo hidden', '<div class="spd">0</div><div class="unit">км/год</div><div class="gear">N</div><div class="rpm"><i></i></div>', this.hud);
     this.mapWrap = el('div', 'minimap', '<canvas width="220" height="220"></canvas><div class="north">Пн</div>', this.hud);
     this.loc = el('div', 'loc hidden', '', this.hud);
-    this.radioEl = el('div', 'radio hidden', '<div class="rh"><i class="led"></i><span class="ico">📻</span><b></b></div><div class="rt"></div>', this.hud);
+    this.radioEl = el('div', 'radio hidden', '<div class="rh"><i class="led"></i><span class="ico">📻</span><b></b></div><div class="rt"></div>', this.tl);
     this.mapC = $('canvas', this.mapWrap);
     this.mapG = this.mapC.getContext('2d');
     this.prompt = el('div', 'prompt hidden', '', root);
@@ -37,11 +41,13 @@ export class UI {
     this.pops = el('div', 'pops', '', root);
     this.letter = el('div', 'letterbox hidden', '<i></i><i></i>', root);
     this.skip = el('div', 'skip hidden', 'Esc — пропустити', root);
-    this.bigmap = el('div', 'bigmap hidden', '<canvas width="900" height="900"></canvas><div class="bm-title">Мапа Сніжногірська</div><div class="bm-close">N / Tab — закрити</div>', root);
+    this.bigmap = el('div', 'bigmap hidden', '<div class="bm-title">Мапа Сніжногірська</div><canvas width="900" height="900"></canvas><div class="bm-close">N / Tab — закрити</div>', root);
     this.bigC = $('canvas', this.bigmap);
     this.loadingEl = el('div', 'loading', '<div class="logo">САНТА<br><span>ДРАЙВ</span></div><div class="bar"><i></i></div><div class="lt">Завантаження міста…</div>', root);
     this.bubbleList = [];
     this.markers = [];
+    this.touch = false;
+    this.mapR = 96;
     this.mapCache = null;
     this.big.addEventListener('click', () => { });
   }
@@ -53,6 +59,24 @@ export class UI {
   hideLoading() { this.loadingEl.classList.add('gone'); setTimeout(() => this.loadingEl.remove(), 800); }
 
   show(e, v) { e.classList.toggle('hidden', !v); }
+
+  // Розкладка під екран: класи на body — CSS сам розставляє HUD і кнопки
+  layout(w, h, touch) {
+    const b = document.body.classList;
+    this.touch = !!touch;
+    b.toggle('touchdev', this.touch);
+    b.toggle('portrait', h > w);
+    b.toggle('landscape', h <= w);
+    b.toggle('short', h < 600);
+    b.toggle('narrow', w < 720);
+    b.toggle('fs-ok', !!(document.fullscreenEnabled || document.webkitFullscreenEnabled));
+    if (this.touch) {
+      this.skip.textContent = '⏭ Пропустити';
+      $('.bm-close', this.bigmap).textContent = 'Торкнись, щоб закрити';
+    }
+    // радіус для мітки «Пн» на мінікарті рахуємо від реального розміру
+    this.mapRDirty = true;
+  }
 
   // ---------- титульний екран ----------
   title(opts) {
@@ -86,7 +110,23 @@ export class UI {
     const h = el('div', 'modal', `
       <div class="panel">
         <h2>Керування</h2>
-        <div class="cols">
+        ${touch ? `<div class="cols">
+          <div><h3>🚗 За кермом</h3>
+            <p><b>Джойстик</b> ліворуч — кермо</p>
+            <p><b>ГАЗ</b> / <b>ГАЛЬМО</b> — праворуч унизу</p>
+            <p><b>РУЧНИК</b> — дрифт</p>
+            <p><b>📯</b> сигнал &nbsp; <b>↻</b> на колеса</p>
+            <p><b>🚗</b> вийти з авто</p>
+          </div>
+          <div><h3>🚶 Пішки</h3>
+            <p><b>Джойстик</b> — рух (до краю — біг)</p>
+            <p><b>E</b> — дія (утримувати)</p>
+            <p><b>⤒</b> стрибок &nbsp; <b>🚗</b> сісти в авто</p>
+            <p><b>Тягни по екрану</b> — камера</p>
+            <p><b>🗺</b> мапа &nbsp; <b>Ⅱ</b> пауза &nbsp; <b>⛶</b> на весь екран</p>
+          </div>
+        </div>
+        <p class="note">Працює і вертикально, і горизонтально — кнопки самі перебудуються. Торкнись діалогу, щоб гортати.</p>` : `<div class="cols">
           <div><h3>🚗 За кермом</h3>
             <p><b>W / ↑</b> газ &nbsp; <b>S / ↓</b> гальмо, задній хід</p>
             <p><b>A D / ← →</b> кермо</p>
@@ -105,8 +145,8 @@ export class UI {
             <p><b>N / Tab</b> мапа &nbsp; <b>M</b> музика</p>
             <p><b>Esc / P</b> пауза</p>
           </div>
-        </div>
-        ${touch ? '<p class="note">На телефоні: лівий джойстик — рух/кермо, кнопки праворуч — газ, гальмо, дія. Тягни по екрану, щоб крутити камеру.</p>' : ''}
+        </div>`}
+
         <button class="btn primary">Зрозуміло!</button>
       </div>`, this.root);
     $('button', h).addEventListener('click', () => h.remove());
@@ -205,6 +245,7 @@ export class UI {
 
   setPrompt(text, prog = null) {
     if (!text) { this.show(this.prompt, false); this.prompt._t = null; return; }
+    if (this.touch) text = text.replace('<kbd>F</kbd>', '<kbd>🚗</kbd>').replace('<kbd>Пробіл</kbd>', '<kbd>⤒</kbd>');
     const html = text + (prog !== null ? `<div class="hold"><i style="width:${Math.round(prog * 100)}%"></i></div>` : '');
     if (this.prompt._t !== html) { this.prompt.innerHTML = html; this.prompt._t = html; }
     this.show(this.prompt, true);
@@ -264,7 +305,7 @@ export class UI {
   }
   finishTyping() { if (this.typing) { clearInterval(this.typeT); $('.txt', this.dialog).textContent = this.dialogText; this.typing = false; return true; } return false; }
   hideDialog() { this.show(this.dialog, false); clearInterval(this.typeT); }
-  letterbox(v) { this.show(this.letter, v); this.show(this.skip, v); }
+  letterbox(v) { this.show(this.letter, v); this.show(this.skip, v); document.body.classList.toggle('incut', !!v); }
 
   // ---------- бульбашки над головами ----------
   bubble(target, text, dur = 3) {
@@ -406,7 +447,9 @@ export class UI {
     // північ
     const n = $('.north', this.mapWrap);
     const a = camYaw - Math.PI;
-    n.style.transform = `translate(${Math.sin(-a) * 0 + (-Math.sin(a)) * 96}px, ${-Math.cos(a) * 96}px)`;
+    if (this.mapRDirty) { const sz = this.mapWrap.clientWidth; if (sz) { this.mapR = sz * 0.436; this.mapRDirty = false; } }
+    const R = this.mapR;
+    n.style.transform = `translate(${-Math.sin(a) * R}px, ${-Math.cos(a) * R}px)`;
   }
 
   toggleBigMap(v, state) {
@@ -444,10 +487,11 @@ export class UI {
     const t = el('div', 'touch', `
       <div class="stick"><div class="knob"></div></div>
       <div class="tbtns">
-        <div class="tb b-gas">ГАЗ</div><div class="tb b-brake">ГАЛЬМО</div><div class="tb b-hand">РУЧНИК</div>
-        <div class="tb b-act">E</div><div class="tb b-jump">⤒</div>
+        <div class="tutil"><div class="tb s b-horn">📯</div><div class="tb s b-reset">↻</div><div class="tb s b-enter">🚗</div></div>
+        <div class="tb b-jump">⤒</div><div class="tb b-act">E</div>
+        <div class="tb b-hand">РУЧНИК</div><div class="tb b-brake">ГАЛЬМО</div><div class="tb b-gas">ГАЗ</div>
       </div>
-      <div class="ttop"><div class="tb s b-enter">🚗</div><div class="tb s b-horn">📯</div><div class="tb s b-map">🗺</div><div class="tb s b-reset">↻</div><div class="tb s b-pause">Ⅱ</div></div>`, this.root);
+      <div class="ttop"><div class="tb s b-fs">⛶</div><div class="tb s b-map">🗺</div><div class="tb s b-pause">Ⅱ</div></div>`, this.root);
     this.touchEl = t;
     return t;
   }

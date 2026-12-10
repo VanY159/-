@@ -11,7 +11,7 @@ import { GameAudio } from './audio.js';
 import { Traffic } from './traffic.js';
 import { Peds } from './peds.js';
 import { Player, CameraRig } from './player.js';
-import { Input } from './input.js';
+import { Input, toggleFullscreen } from './input.js';
 import { UI } from './ui.js';
 import { Story } from './story.js';
 import { Radio } from './radio.js';
@@ -53,7 +53,12 @@ class Game {
     await initMaterials();
     this.renderer = new ComicRenderer(this.canvas, this.q);
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    // телефони: поворот екрана й панелі браузера змінюють розмір не одразу
+    const rs = () => { this.resize(); clearTimeout(this.rsT); this.rsT = setTimeout(() => this.resize(), 300); };
+    window.addEventListener('resize', rs);
+    window.addEventListener('orientationchange', rs);
+    if (window.visualViewport) visualViewport.addEventListener('resize', rs);
+    document.addEventListener('fullscreenchange', rs);
     const scene = (this.scene = new THREE.Scene());
     scene.fog = new THREE.Fog(0x232a5c, 90, 460);
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 1500);
@@ -88,6 +93,11 @@ class Game {
     this.carShadow();
     ui.buildMapCache(this.world);
     if (this.input.touch) this.input.bindTouch(ui.touchControls());
+    // торкання діалогу — далі, кнопка «пропустити», торкання мапи — закрити
+    const tapKey = (elm, code) => elm.addEventListener('pointerdown', (e) => { e.preventDefault(); this.input.press(code); });
+    tapKey(ui.dialog, 'Enter');
+    tapKey(ui.skip, 'Escape');
+    ui.bigmap.addEventListener('pointerdown', (e) => { e.preventDefault(); if (this.mapOpen) { this.mapOpen = false; ui.toggleBigMap(false); } });
     this.wire();
     this.obbP = makeOBB(); this.obbN = makeOBB();
     // перший кадр, щоб скомпілювати шейдери
@@ -113,7 +123,9 @@ class Game {
     });
     this.audio.init();
     this.audio.music.setMode('calm');
+    if (this.input.touch) toggleFullscreen(true);
     this.input.requestLock();
+    document.body.classList.add('ingame');
     this.started = true;
     this.paused = false;
     this.ui.setHud(true);
@@ -135,6 +147,7 @@ class Game {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h);
     if (this.camera) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+    this.ui.layout(w, h, isTouch);
   }
 
   sky() {
@@ -368,7 +381,7 @@ class Game {
     inp.wantExit = inp0.down('KeyF');
     this.time += dt;
     const story = this.story, veh = this.veh, player = this.player;
-    if (story.cut && (inp0.hit('Space', 'Enter', 'KeyE', 'NumpadEnter') || (inp0.touch && inp0.t.act))) story.adv = true;
+    if (story.cut && (inp0.hit('Space', 'Enter', 'KeyE', 'NumpadEnter', 'Tap') || (inp0.touch && inp0.t.act))) story.adv = true;
     // глобальні клавіші
     if (inp0.hit('KeyM')) { this.audio.setMusic(!this.audio.musicOn); this.ui.toast(this.audio.musicOn ? '🎵 Музика увімкнена' : '🔇 Музика вимкнена'); }
     if (inp0.hit('KeyN', 'Tab')) { this.mapOpen = !this.mapOpen; this.toggleMap(); }
