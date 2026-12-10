@@ -159,6 +159,7 @@ export class UI {
           <h2>Пауза</h2>
           <button class="btn primary" data-a="resume">Продовжити</button>
           <button class="btn" data-a="help">Керування</button>
+          ${opts.touch ? `<button class="btn" data-a="ctl">Керування: <b>${opts.ctlName()}</b></button>` : ''}
           <button class="btn" data-a="music">Музика: <b>${opts.music ? 'увімк.' : 'вимк.'}</b></button>
           <button class="btn" data-a="q">Графіка: <b>${opts.quality}</b></button>
           ${opts.canRetry ? '<button class="btn" data-a="retry">Почати доставку заново</button>' : ''}
@@ -169,6 +170,7 @@ export class UI {
         if (!b) return;
         const a = b.dataset.a;
         if (a === 'help') { this.help(); return; }
+        if (a === 'ctl') { opts.toggleCtl(); $('b', b).textContent = opts.ctlName(); return; }
         if (a === 'music') { $('b', b).textContent = opts.toggleMusic() ? 'увімк.' : 'вимк.'; return; }
         if (a === 'q') { $('b', b).textContent = opts.toggleQuality(); return; }
         p.remove();
@@ -486,12 +488,13 @@ export class UI {
   touchControls() {
     const t = el('div', 'touch', `
       <div class="stick"><div class="knob"></div></div>
+      <div class="dpad"><div class="tb b-up">▲</div><div class="tb b-left">◀</div><div class="tb b-right">▶</div><div class="tb b-down">▼</div></div>
       <div class="tbtns">
         <div class="tutil"><div class="tb s b-horn">📯</div><div class="tb s b-reset">↻</div><div class="tb s b-enter">🚗</div></div>
         <div class="tb b-jump">⤒</div><div class="tb b-act">E</div>
         <div class="tb b-hand">РУЧНИК</div><div class="tb b-brake">ГАЛЬМО</div><div class="tb b-gas">ГАЗ</div>
       </div>
-      <div class="ttop"><div class="tb s b-fs">⛶</div><div class="tb s b-map">🗺</div><div class="tb s b-pause">Ⅱ</div></div>`, this.root);
+      <div class="ttop"><div class="tb s b-ctl">🕹</div><div class="tb s b-fs">⛶</div><div class="tb s b-map">🗺</div><div class="tb s b-pause">Ⅱ</div></div>`, this.root);
     this.touchEl = t;
     return t;
   }

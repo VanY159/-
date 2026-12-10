@@ -124,15 +124,15 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 .bm-close { color: #fff; font-weight: 700; font-size: clamp(12px, 2.2vmin, 16px); }
 
 /* сенсорне керування — розміри від меншої сторони екрана, з відступами під виріз */
-body.touchdev { --m: 10px; --btn: clamp(54px, 15vmin, 84px); --sbtn: clamp(38px, 9.5vmin, 54px); --stick: clamp(108px, 30vmin, 170px); --map: clamp(90px, 25vmin, 170px); --gap: clamp(6px, 1.6vmin, 12px);
-  --cl-w: calc(var(--sbtn) + 2 * var(--btn) + 2 * var(--gap)); --cl-h: max(calc(2 * var(--btn) + var(--gap)), calc(3 * var(--sbtn) + 2 * var(--gap))); }
+body.touchdev { --m: 10px; --btn: clamp(64px, 18vmin, 100px); --sbtn: clamp(42px, 10.5vmin, 58px); --stick: clamp(124px, 34vmin, 190px); --map: clamp(90px, 25vmin, 170px); --gap: clamp(6px, 1.6vmin, 12px);
+  --cl-w: calc(var(--sbtn) + 2 * var(--btn) + 2 * var(--gap)); --cl-h: max(calc(2.07 * var(--btn) + var(--gap)), calc(3 * var(--sbtn) + 2 * var(--gap))); }
 .touch { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
 body:not(.ingame) .touch, body.incut .touch { display: none; }
-.touch .stick, .touch .tbtns > *, .touch .tb, .touch .ttop { pointer-events: auto; }
+.touch .stick, .touch .tbtns > *, .touch .tb, .touch .ttop { pointer-events: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .touch .stick { position: absolute; left: calc(var(--sa-l) + var(--m) + 1.5vw); bottom: calc(var(--sa-b) + var(--m) + 1vh); width: var(--stick); height: var(--stick); border-radius: 50%; background: rgba(255, 255, 255, 0.18); border: 4px solid rgba(17, 17, 17, 0.7); }
 .touch .knob { position: absolute; left: 50%; top: 50%; width: calc(var(--stick) * 0.42); height: calc(var(--stick) * 0.42); margin: calc(var(--stick) * -0.21) 0 0 calc(var(--stick) * -0.21); border-radius: 50%; background: var(--yel); border: 4px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); pointer-events: none; }
 .touch .tbtns { position: absolute; right: calc(var(--sa-r) + var(--m)); bottom: calc(var(--sa-b) + var(--m)); display: grid; gap: var(--gap); align-items: center; justify-items: center;
-  grid-template-columns: var(--sbtn) var(--btn) var(--btn); grid-template-areas: "util . hand" "util brake gas"; pointer-events: none; }
+  grid-template-columns: var(--sbtn) var(--btn) var(--btn); grid-template-areas: "util hand hand" "util brake gas"; pointer-events: none; }
 .touch:not(.car) .tbtns { grid-template-columns: var(--sbtn) var(--btn); grid-template-areas: "util jump" "util act"; }
 .touch .tutil { grid-area: util; align-self: end; display: flex; flex-direction: column; gap: var(--gap); }
 .touch .b-gas { grid-area: gas; } .touch .b-brake { grid-area: brake; } .touch .b-hand { grid-area: hand; } .touch .b-act { grid-area: act; } .touch .b-jump { grid-area: jump; }
@@ -140,6 +140,18 @@ body:not(.ingame) .touch, body.incut .touch { display: none; }
 .touch .b-act, .touch .b-jump { font-size: calc(var(--btn) * 0.36); }
 .touch .tb.on { background: var(--yel); transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .touch .b-gas { background: #b9f5c9; } .touch .b-brake { background: #ffc9c9; } .touch .b-hand { background: #ffe9a8; }
+/* педалі: газ і гальмо — високі «педалі», ручник — широка смуга над ними */
+.touch.car .tbtns { grid-template-rows: calc(var(--btn) * 0.62) calc(var(--btn) * 1.45); }
+.touch .b-gas, .touch .b-brake { height: 100%; border-radius: 22px; font-size: calc(var(--btn) * 0.2); }
+.touch .b-hand { width: 100%; height: 100%; border-radius: 16px; }
+/* стрілки */
+.touch .dpad { position: absolute; left: calc(var(--sa-l) + var(--m) + 1vw); bottom: calc(var(--sa-b) + var(--m)); display: none; gap: var(--gap);
+  grid-template-columns: repeat(3, calc(var(--btn) * 0.9)); grid-template-rows: repeat(3, calc(var(--btn) * 0.9)); grid-template-areas: ". up ." "left . right" ". down ."; pointer-events: none; }
+body.ctl-arrows .touch .dpad { display: grid; } body.ctl-arrows .touch .stick { display: none; }
+.touch .dpad .tb { width: 100%; height: 100%; border-radius: 18px; font-size: calc(var(--btn) * 0.38); font-style: normal; }
+.touch .b-up { grid-area: up; } .touch .b-down { grid-area: down; } .touch .b-left { grid-area: left; } .touch .b-right { grid-area: right; }
+.touch.car .dpad { grid-template-columns: repeat(2, calc(var(--btn) * 1.25)); grid-template-rows: calc(var(--btn) * 1.45); grid-template-areas: "left right"; }
+.touch.car .b-up, .touch.car .b-down { display: none; }
 .touch .ttop { position: absolute; right: calc(var(--sa-r) + var(--m)); top: calc(var(--sa-t) + var(--m)); display: flex; gap: var(--gap); }
 .touch .tb.s { width: var(--sbtn); height: var(--sbtn); font-size: calc(var(--sbtn) * 0.42); font-style: normal; border-width: 3px; }
 .touch:not(.car) .b-gas, .touch:not(.car) .b-brake, .touch:not(.car) .b-hand, .touch:not(.car) .b-horn, .touch:not(.car) .b-reset { display: none; }
@@ -181,8 +193,8 @@ body.touchdev .skip { pointer-events: auto !important; opacity: 1; background: #
 
 /* ---- вертикальний телефон: одна колонка зверху, мінікарта над кнопками, спідометр над джойстиком ---- */
 body.touchdev.portrait .hud-top { position: absolute; left: calc(var(--sa-l) + var(--m)); right: calc(var(--sa-r) + var(--m)); top: calc(var(--sa-t) + var(--m)); display: flex; flex-direction: column; gap: 8px; }
-body.touchdev.portrait .hud-tc { position: relative; left: auto; right: auto; top: auto; min-height: var(--sbtn); flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px 10px; padding-right: calc(3 * var(--sbtn) + 2 * var(--gap) + 6px); }
-body.touchdev.portrait:not(.fs-ok) .hud-tc { padding-right: calc(2 * var(--sbtn) + var(--gap) + 6px); }
+body.touchdev.portrait .hud-tc { position: relative; left: auto; right: auto; top: auto; min-height: var(--sbtn); flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 8px 10px; padding-right: calc(4 * var(--sbtn) + 3 * var(--gap) + 6px); }
+body.touchdev.portrait:not(.fs-ok) .hud-tc { padding-right: calc(3 * var(--sbtn) + 2 * var(--gap) + 6px); }
 body.touchdev.portrait .hud-tc > .stars { position: relative; right: auto; top: auto; }
 body.touchdev.portrait .hud-tl { position: relative; left: auto; top: auto; width: auto; max-width: none; }
 body.touchdev.portrait .obj { transform: rotate(-0.6deg); }

@@ -9,7 +9,7 @@ export class Input {
     this.mdx = 0; this.mdy = 0;
     this.locked = false;
     this.touch = isTouch;
-    this.t = { mx: 0, my: 0, gas: 0, brake: 0, hand: 0, cdx: 0, cdy: 0, run: 0 };
+    this.t = { mx: 0, my: 0, gas: 0, brake: 0, hand: 0, cdx: 0, cdy: 0, run: 0, act: 0, aL: 0, aR: 0, aU: 0, aD: 0 };
     this.enabled = true;
     this.wheel = 0;
     window.addEventListener('keydown', (e) => {
@@ -41,6 +41,16 @@ export class Input {
   down(...codes) { for (const c of codes) if (this.keys.has(c)) return true; return false; }
   hit(...codes) { for (const c of codes) if (this.pressed.has(c)) return true; return false; }
   press(code) { this.pressed.add(code); }
+
+  // Вибір сенсорного керування: джойстик або стрілки
+  setCtl(m, silent) {
+    this.ctl = m === 'arrows' ? 'arrows' : 'stick';
+    try { localStorage.setItem('sd_ctl', this.ctl); } catch (e) { }
+    document.body.classList.toggle('ctl-arrows', this.ctl === 'arrows');
+    this.t.mx = 0; this.t.my = 0; this.t.run = 0;
+    const b = document.querySelector('.b-ctl'); if (b) b.textContent = this.ctl === 'arrows' ? '⇆' : '🕹';
+    if (!silent) this.press('CtlToggle');
+  }
 
   // Сенсорне керування (створюється в UI)
   bindTouch(root) {
@@ -79,14 +89,47 @@ export class Input {
       if (this.camId == null) { this.camId = t.identifier; this.camX = t.clientX; this.camY = t.clientY; }
       e.preventDefault();
     }, { passive: false });
-    const hold = (sel, key) => {
-      const el = root.querySelector(sel);
-      if (!el) return;
-      el.addEventListener('touchstart', (e) => { this.t[key] = 1; el.classList.add('on'); e.preventDefault(); e.stopPropagation(); }, { passive: false });
-      const up = (e) => { this.t[key] = 0; el.classList.remove('on'); };
-      el.addEventListener('touchend', up); el.addEventListener('touchcancel', up);
+    // кнопки, які тримають; палець можна пересувати між сусідніми (газ ↔ гальмо, ◀ ↔ ▶) не відпускаючи
+    const HK = { 'b-gas': ['gas', 1], 'b-brake': ['brake', 1], 'b-hand': ['hand', 1], 'b-act': ['act', 2], 'b-left': ['aL', 3], 'b-right': ['aR', 3], 'b-up': ['aU', 3], 'b-down': ['aD', 3] };
+    const keyOf = (node) => {
+      const b = node && node.closest ? node.closest('.tb') : null;
+      if (!b || !root.contains(b)) return null;
+      for (const c in HK) if (b.classList.contains(c)) return { el: b, key: HK[c][0], grp: HK[c][1] };
+      return null;
     };
-    hold('.b-gas', 'gas'); hold('.b-brake', 'brake'); hold('.b-hand', 'hand'); hold('.b-act', 'act');
+    const holds = new Map();
+    const sync = () => {
+      for (const c in HK) this.t[HK[c][0]] = 0;
+      for (const el of root.querySelectorAll('.tb.held')) el.classList.remove('held', 'on');
+      for (const h of holds.values()) { this.t[h.key] = 1; h.el.classList.add('held', 'on'); }
+      if (this.ctl === 'arrows') {
+        this.t.mx = this.t.aR - this.t.aL; this.t.my = this.t.aU - this.t.aD;
+        this.t.run = this.t.aU && !this.t.aD ? 1 : 0;
+      }
+    };
+    for (const c in HK) {
+      const el = root.querySelector('.' + c);
+      if (!el) continue;
+      el.addEventListener('touchstart', (e) => {
+        for (const t of e.changedTouches) holds.set(t.identifier, keyOf(el));
+        sync(); e.preventDefault(); e.stopPropagation();
+      }, { passive: false });
+    }
+    window.addEventListener('touchmove', (e) => {
+      let ch = false;
+      for (const t of e.changedTouches) {
+        const h = holds.get(t.identifier);
+        if (!h) continue;
+        const n = keyOf(document.elementFromPoint(t.clientX, t.clientY));
+        if (n && n.el !== h.el && n.grp === h.grp) { holds.set(t.identifier, n); ch = true; }
+      }
+      if (ch) sync();
+    }, { passive: true });
+    const rel = (e) => { let ch = false; for (const t of e.changedTouches) if (holds.delete(t.identifier)) ch = true; if (ch) sync(); };
+    window.addEventListener('touchend', rel); window.addEventListener('touchcancel', rel);
+    this.setCtl(localStorage.getItem('sd_ctl') || 'stick', true);
+    const ctlB = root.querySelector('.b-ctl');
+    if (ctlB) ctlB.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); this.setCtl(this.ctl === 'arrows' ? 'stick' : 'arrows'); }, { passive: false });
     const tap = (sel, code) => {
       const el = root.querySelector(sel);
       if (!el) return;

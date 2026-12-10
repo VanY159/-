@@ -383,6 +383,7 @@ class Game {
     const story = this.story, veh = this.veh, player = this.player;
     if (story.cut && (inp0.hit('Space', 'Enter', 'KeyE', 'NumpadEnter', 'Tap') || (inp0.touch && inp0.t.act))) story.adv = true;
     // глобальні клавіші
+    if (inp0.hit('CtlToggle')) this.ui.toast(this.input.ctl === 'arrows' ? '⬅➡ Керування: стрілки' : '🕹 Керування: джойстик');
     if (inp0.hit('KeyM')) { this.audio.setMusic(!this.audio.musicOn); this.ui.toast(this.audio.musicOn ? '🎵 Музика увімкнена' : '🔇 Музика вимкнена'); }
     if (inp0.hit('KeyN', 'Tab')) { this.mapOpen = !this.mapOpen; this.toggleMap(); }
     if (inp0.hit('KeyV')) this.rig.mode = (this.rig.mode + 1) % 3;
@@ -463,6 +464,7 @@ class Game {
     this.input.exitLock();
     this.ui.pause({
       music: this.audio.musicOn, quality: this.q.name, canRetry: this.story.stage === 'delivery',
+      touch: this.input.touch, ctlName: () => (this.input.ctl === 'arrows' ? 'стрілки' : 'джойстик'), toggleCtl: () => this.input.setCtl(this.input.ctl === 'arrows' ? 'stick' : 'arrows'),
       toggleMusic: () => { this.audio.setMusic(!this.audio.musicOn); return this.audio.musicOn; },
       toggleQuality: () => this.cycleQuality(),
     }).then((a) => {
