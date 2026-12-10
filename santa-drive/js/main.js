@@ -1,0 +1,596 @@
+// Точка входу: збирає світ, авто, людей, звук, сюжет і крутить ігровий цикл
+import * as THREE from 'three';
+import { initMaterials, TEX } from './materials.js';
+import { ComicRenderer } from './render.js';
+import { World, SURF } from './world.js';
+import { CAR_TYPES } from './carModel.js';
+import { Vehicle, IDLE, LIMIT } from './vehicle.js';
+import { HeroCar } from './heroCar.js';
+import { Puffs, Skids, Sparks, Snowfall, GiftThrows } from './effects.js';
+import { GameAudio } from './audio.js';
+import { Traffic } from './traffic.js';
+import { Peds } from './peds.js';
+import { Player, CameraRig } from './player.js';
+import { Input } from './input.js';
+import { UI } from './ui.js';
+import { Story } from './story.js';
+import { makeOBB, obbFromVehicle, obbSet, obbVsBox, obbVsCircle, obbVsObb, resolveVehicleStatic, resolveVehicleNpc } from './collide.js';
+import { clamp, lerp, isTouch } from './util.js';
+
+const QUALITY = {
+  'Висока': { name: 'Висока', scale: 1, traffic: 22, peds: 34, snow: 4500, lights: 6, mobile: false },
+  'Середня': { name: 'Середня', scale: 0.8, traffic: 16, peds: 24, snow: 3000, lights: 5, mobile: false },
+  'Низька': { name: 'Низька', scale: 0.62, traffic: 10, peds: 14, snow: 1600, lights: 4, mobile: true },
+};
+const QNAMES = Object.keys(QUALITY);
+function loadQ() {
+  let n = null;
+  try { n = localStorage.getItem('santa-drive-q'); } catch (e) { }
+  if (!n || !QUALITY[n]) n = isTouch || Math.min(screen.width, screen.height) < 700 ? 'Низька' : 'Висока';
+  return { ...QUALITY[n] };
+}
+
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _f = new THREE.Vector3(), _s = new THREE.Vector3(), _u = new THREE.Vector3();
+const BUMP_LINES = ['Ей! Ти що робиш?!', 'Куди преш?!', 'Права купив?!', 'Ну Санта, ну дає!', 'Обережно!', 'Моя машина!'];
+const POLICE_LINES = ['Порушуєте, громадянине! Цього разу — штраф.', 'Санта чи не Санта, а правила для всіх!', 'Документи, будь ласка. Штраф!'];
+
+class Game {
+  constructor() {
+    this.q = loadQ();
+    this.canvas = document.getElementById('game');
+    this.ui = new UI(document.getElementById('ui'));
+    this.time = 0;
+    this.paused = true;
+    this.started = false;
+    this.mapOpen = false;
+    this.fadeK = 0;
+  }
+
+  async boot() {
+    const ui = this.ui;
+    ui.loading(0.02, 'Фарби й текстури…');
+    await initMaterials();
+    this.renderer = new ComicRenderer(this.canvas, this.q);
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    const scene = (this.scene = new THREE.Scene());
+    scene.fog = new THREE.Fog(0x232a5c, 90, 460);
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 1500);
+    this.sky();
+    scene.add(new THREE.HemisphereLight(0xa8b8ff, 0x46405e, 1.55));
+    const moon = new THREE.DirectionalLight(0xd2dcff, 1.25);
+    moon.position.set(-0.5, 1, 0.35);
+    scene.add(moon);
+    this.world = new World(scene, this.q);
+    await this.world.build((p, l) => ui.loading(0.05 + p * 0.85, l));
+    ui.loading(0.92, 'Машини й люди…');
+    await new Promise((r) => setTimeout(r, 0));
+    this.audio = new GameAudio();
+    this.veh = new Vehicle(this.world, CAR_TYPES.hero);
+    this.hero = new HeroCar(scene, this.veh);
+    this.fx = {
+      puffs: new Puffs(scene, this.q.mobile ? 260 : 500),
+      skids: new Skids(scene),
+      sparks: new Sparks(scene, 2500, true),
+      confetti: new Sparks(scene, 1500, false),
+      snow: new Snowfall(scene, this.q.snow),
+    };
+    this.fx.throws = new GiftThrows(scene, (p, d) => this.story.giftLanded(p, d));
+    this.traffic = new Traffic(scene, this.world, this.q, this.audio);
+    this.peds = new Peds(scene, this.world, this.q, this.audio);
+    this.player = new Player(scene, this.world);
+    this.rig = new CameraRig(this.camera, this.world);
+    this.input = new Input(this.canvas);
+    this.story = new Story(this);
+    this.story.setup();
+    this.lightPool();
+    this.carShadow();
+    ui.buildMapCache(this.world);
+    if (this.input.touch) this.input.bindTouch(ui.touchControls());
+    this.wire();
+    this.obbP = makeOBB(); this.obbN = makeOBB();
+    // перший кадр, щоб скомпілювати шейдери
+    this.veh.reset(this.world.places.garage.x, this.world.places.garage.z0 + 3.9, Math.PI);
+    this.player.place(this.world.places.garage.x + 1, this.world.places.garage.z0 - 4, Math.PI);
+    this.rig.updateFoot(0.016, this.player, { cdx: 0, cdy: 0, mx: 0, my: 0 });
+    this.hero.update(0.016);
+    this.renderer.render(scene, this.camera, 0);
+    ui.loading(1, 'Готово!');
+    ui.hideLoading();
+    this.last = performance.now();
+    requestAnimationFrame((t) => this.frame(t));
+    window.__game = this;
+    await this.menu();
+  }
+
+  async menu() {
+    this.paused = true;
+    this.ui.setHud(false);
+    const a = await this.ui.title({
+      canContinue: !!this.story.load(), quality: this.q.name,
+      toggleQuality: () => this.cycleQuality(),
+    });
+    this.audio.init();
+    this.audio.music.setMode('calm');
+    this.input.requestLock();
+    this.started = true;
+    this.paused = false;
+    this.ui.setHud(true);
+    this.story.begin(a === 'cont' ? 'cont' : 'new');
+  }
+
+  cycleQuality() {
+    const i = (QNAMES.indexOf(this.q.name) + 1) % QNAMES.length;
+    const nq = QUALITY[QNAMES[i]];
+    Object.assign(this.q, nq);
+    try { localStorage.setItem('santa-drive-q', nq.name); } catch (e) { }
+    this.renderer.w = 0;
+    this.resize();
+    if (this.traffic) { this.traffic.maxDrive = nq.traffic; this.peds.max = nq.peds; }
+    return nq.name;
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h);
+    if (this.camera) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  }
+
+  sky() {
+    const g = new THREE.SphereGeometry(1200, 32, 16);
+    const m = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
+      fragmentShader: `varying vec3 vP;
+        void main(){
+          float h = vP.y;
+          vec3 top = vec3(0.03, 0.04, 0.16), mid = vec3(0.10, 0.12, 0.34), hor = vec3(0.24, 0.20, 0.42);
+          vec3 c = mix(hor, mid, smoothstep(-0.02, 0.18, h));
+          c = mix(c, top, smoothstep(0.18, 0.75, h));
+          // північне сяйво
+          float a = sin(vP.x * 6.0 + vP.z * 3.0) * 0.5 + 0.5;
+          c += vec3(0.05, 0.35, 0.25) * smoothstep(0.12, 0.35, h) * (1.0 - smoothstep(0.35, 0.6, h)) * a * smoothstep(0.2, 0.9, -vP.z) * 0.8;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    const sky = new THREE.Mesh(g, m);
+    sky.renderOrder = -2;
+    sky.frustumCulled = false;
+    this.scene.add(sky);
+    this.skyMesh = sky;
+    // зорі
+    const n = 1400, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const u = Math.random() * 0.9 + 0.1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+      pos[i * 3] = Math.cos(a) * r * 1100; pos[i * 3 + 1] = u * 1100; pos[i * 3 + 2] = Math.sin(a) * r * 1100;
+      const b = 0.6 + Math.random() * 1.6;
+      col[i * 3] = b; col[i * 3 + 1] = b; col[i * 3 + 2] = b * (0.9 + Math.random() * 0.3);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    sg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false }));
+    this.stars.renderOrder = -1;
+    this.stars.frustumCulled = false;
+    this.scene.add(this.stars);
+    // місяць
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(38, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.0), fog: false }));
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(120, 32), new THREE.MeshBasicMaterial({ map: TEX.glow, color: new THREE.Color(0.35, 0.4, 0.7), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    this.moon = new THREE.Group();
+    this.moon.add(glow); this.moon.add(moon);
+    glow.position.z = -1;
+    this.moon.renderOrder = -1;
+    this.scene.add(this.moon);
+    this.moonDir = new THREE.Vector3(-0.5, 0.55, -0.65).normalize();
+  }
+
+  lightPool() {
+    this.lights = [];
+    for (let i = 0; i < this.q.lights; i++) {
+      const l = new THREE.PointLight(0xffc27a, 0, 24, 1.4);
+      this.scene.add(l);
+      this.lights.push(l);
+    }
+    this.lightT = 0;
+  }
+  updateLights(dt, focus) {
+    this.lightT -= dt;
+    if (this.lightT > 0) return;
+    this.lightT = 0.25;
+    const L = this.world.lamps;
+    const best = [];
+    for (const l of L) {
+      const d = (l.hx - focus.x) ** 2 + (l.hz - focus.z) ** 2;
+      if (d > 70 * 70) continue;
+      best.push([d, l]);
+    }
+    best.sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < this.lights.length; i++) {
+      const pl = this.lights[i];
+      const b = best[i];
+      if (b) { pl.position.set(b[1].hx, b[1].hy - 0.4, b[1].hz); pl.intensity = b[1].park ? 18 : 28; }
+      else pl.intensity = 0;
+    }
+  }
+
+  carShadow() {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 5.4), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 1;
+    this.scene.add(m);
+    this.heroShadow = m;
+  }
+
+  wire() {
+    const ui = this.ui, au = this.audio;
+    this.peds.onEvent = (type, d) => {
+      if (type === 'say') ui.bubble(d.ped, d.text, 3);
+      if (type === 'hit') {
+        if (d.byPlayer) {
+          this.traffic.addWanted(1, 'hit');
+          this.story.stats.hits++;
+          ui.pop('БАЦ!', _v.set(d.ped.x, 1.4, d.ped.z), this.camera, '#ff3b3b', 1.3);
+          this.rig.shake(0.5);
+          ui.toast('Ти збив людину! Викликано швидку й поліцію', 'bad');
+        }
+        const ped = d.ped;
+        this.story.after(1.5, () => this.traffic.dispatchAmbulance({ x: ped.x, z: ped.z, revive: () => { if (ped.state === 'down') this.peds.revive(ped); } }));
+      }
+    };
+    this.traffic.onEvent = (type, d) => {
+      if (type === 'bump') {
+        this.story.stats.crashes++;
+        if (d.imp > 3 && Math.random() < 0.7) {
+          const t = BUMP_LINES[(Math.random() * BUMP_LINES.length) | 0];
+          au.say(t, { pitch: 0.8 + Math.random() * 0.5, pos: _v.set(d.car.x, 1.4, d.car.z) });
+          ui.bubble({ position: new THREE.Vector3(d.car.x, d.car.y - 0.6, d.car.z), kid: false }, t, 2.5);
+        }
+      }
+      if (type === 'wanted') {
+        if (d.reason === 'lost') ui.toast(d.level ? 'Поліція втрачає слід…' : 'Ти відірвався від поліції!', 'good');
+        else if (d.reason === 'police') ui.toast('Ти протаранив поліцію!', 'bad');
+      }
+      if (type === 'busted') {
+        this.story.stats.busted++;
+        const pen = this.story.stage === 'delivery' ? 20 : 0;
+        if (pen) this.story.timeLeft -= pen;
+        ui.bigMessage('ЗАТРИМАНО!', pen ? `Штраф: −${pen} секунд` : 'Штраф сплачено. Їдь обережніше!', 2.8, 'bad');
+        au.say(POLICE_LINES[(Math.random() * POLICE_LINES.length) | 0], { pitch: 0.75, important: true });
+        au.play('fail');
+      }
+      if (type === 'ambulance') ui.toast('🚑 Швидка допомога на місці');
+    };
+  }
+
+  // ---------- авто: сісти/вийти ----------
+  nearCarDoor() {
+    const p = this.player.pos, v = this.veh.pos;
+    return Math.hypot(p.x - v.x, p.z - v.z) < 3.4 && Math.abs(p.y - v.y) < 2;
+  }
+  enterCar(force = false) {
+    if (!force) {
+      const msg = this.story.canEnter();
+      if (msg) { this.ui.toast(msg); return; }
+    }
+    this.player.inCar = true;
+    this.player.setVisible(false);
+    this.player.char.hold(null);
+    if (this.story.carry) this.story.drop();
+    this.audio.play('door', { pos: this.veh.pos });
+    this.rig.yaw = this.veh.yaw;
+    this.rig.orbitYaw = 0;
+    this.ui.setTouchMode(true);
+    if (!force) this.story.onEnterCar();
+  }
+  exitCar() {
+    if (this.veh.speed > 5) { this.ui.toast('Зупинись, щоб вийти'); return; }
+    const v = this.veh;
+    v.getBasis(_s, _u, _f);
+    let x = v.pos.x + _s.x * (v.t.W / 2 + 0.75) + _f.x * 0.3, z = v.pos.z + _s.z * (v.t.W / 2 + 0.75) + _f.z * 0.3;
+    // якщо з лівого боку тісно — праворуч
+    const list = this.world.query(x - 0.5, x + 0.5, z - 0.5, z + 0.5);
+    if (list.some((c) => c.maxY > 1 && (c.kind === 'box' ? x > c.minX - 0.4 && x < c.maxX + 0.4 && z > c.minZ - 0.4 && z < c.maxZ + 0.4 : Math.hypot(x - c.x, z - c.z) < c.r + 0.4))) {
+      x = v.pos.x - _s.x * (v.t.W / 2 + 0.75); z = v.pos.z - _s.z * (v.t.W / 2 + 0.75);
+    }
+    this.player.inCar = false;
+    this.player.place(x, z, Math.atan2(_f.x, _f.z));
+    this.player.setVisible(true);
+    v.input.throttle = 0; v.input.brake = 0; v.input.steer = 0; v.input.handbrake = 1;
+    this.audio.play('door', { pos: v.pos });
+    this.rig.footYaw = this.rig.yaw;
+    this.rig.inited = false;
+    this.ui.setTouchMode(false);
+  }
+
+  fade(dur, mid) {
+    this.fadeDir = 1; this.fadeDur = dur; this.fadeMid = mid;
+  }
+
+  // ---------- цикл ----------
+  frame(t) {
+    requestAnimationFrame((tt) => this.frame(tt));
+    let dt = (t - this.last) / 1000;
+    this.last = t;
+    if (!(dt > 0)) dt = 0.016;
+    dt = Math.min(dt, 0.05);
+    if (this.started) this.update(dt);
+    else { this.time += dt; this.idleSpin(dt); }
+    this.renderer.fx.uFade.value = this.fadeK;
+    this.renderer.render(this.scene, this.camera, this.time);
+    this.input.endFrame();
+  }
+
+  idleSpin(dt) {
+    // повільний проліт камери над містом на титульному екрані
+    const a = this.time * 0.04;
+    this.camera.position.set(Math.cos(a) * 160, 55, Math.sin(a) * 160);
+    this.camera.lookAt(0, 8, 0);
+    this.world.update(this.time);
+    this.fx.snow.update(this.time, this.camera);
+    this.updateSkyPos();
+    this.updateLights(dt, this.camera.position);
+    this.pointScale();
+  }
+
+  updateSkyPos() {
+    this.skyMesh.position.copy(this.camera.position);
+    this.stars.position.copy(this.camera.position);
+    this.moon.position.copy(this.camera.position).addScaledVector(this.moonDir, 1000);
+    this.moon.lookAt(this.camera.position);
+  }
+
+  pointScale() {
+    const s = this.renderer.h / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    this.world.garlandMat && (this.world.garlandMat.uniforms.uScale.value = s);
+    this.hero.setPointScale(s);
+    this.fx.sparks.mat.uniforms.uScale.value = s;
+    this.fx.confetti.mat.uniforms.uScale.value = s;
+    this.fx.snow.mat.uniforms.uScale.value = s;
+  }
+
+  update(dt) {
+    const inp0 = this.input;
+    inp0.pollGamepad();
+    // пауза
+    if (inp0.hit('Escape', 'KeyP')) {
+      if (this.story.cut && inp0.hit('Escape')) { this.story.skipping = true; }
+      else if (this.mapOpen) { this.mapOpen = false; this.ui.toggleBigMap(false); }
+      else if (!this.paused) this.openPause();
+    }
+    if (this.paused) return;
+    const inp = inp0.axes();
+    inp.jump = inp0.hit('Space');
+    inp.wantExit = inp0.down('KeyF');
+    this.time += dt;
+    const story = this.story, veh = this.veh, player = this.player;
+    if (story.cut && (inp0.hit('Space', 'Enter', 'KeyE', 'NumpadEnter') || (inp0.touch && inp0.t.act))) story.adv = true;
+    // глобальні клавіші
+    if (inp0.hit('KeyM')) { this.audio.setMusic(!this.audio.musicOn); this.ui.toast(this.audio.musicOn ? '🎵 Музика увімкнена' : '🔇 Музика вимкнена'); }
+    if (inp0.hit('KeyN', 'Tab')) { this.mapOpen = !this.mapOpen; this.toggleMap(); }
+    if (inp0.hit('KeyV')) this.rig.mode = (this.rig.mode + 1) % 3;
+    if (!this.input.locked && !this.input.touch && inp0.hit('KeyW', 'KeyA', 'KeyS', 'KeyD')) this.input.requestLock();
+    const locked = story.cut || story.lockControls;
+    // керування
+    if (player.inCar) {
+      const vi = veh.input;
+      if (!locked && story.stage !== 'finale') {
+        vi.throttle = inp.throttle; vi.brake = inp.brake; vi.steer = inp.steer; vi.handbrake = inp.hand;
+        if (inp0.hit('KeyF')) this.exitCar();
+        if (inp0.hit('KeyH')) { this.audio.play('horn', { dur: 0.5 }); this.honked = 1; }
+        if (inp0.hit('KeyR')) this.resetCar();
+      } else if (story.cut) { vi.throttle = 0; vi.brake = 0.6; vi.steer = 0; vi.handbrake = 1; }
+    } else {
+      if (!locked && inp0.hit('KeyF') && this.nearCarDoor()) this.enterCar();
+      const obbs = [obbFromVehicle(veh, this.obbP)];
+      for (const c of this.traffic.cars) if (Math.abs(c.x - player.pos.x) < 6 && Math.abs(c.z - player.pos.z) < 6) obbs.push(obbSet(makeOBB(), c.x, c.z, c.yaw, c.hw, c.hl));
+      player.update(dt, inp, this.rig.footYaw, obbs, this.audio, locked);
+    }
+    // фізика авто
+    veh.update(dt);
+    if (!veh.frozen) this.vehicleCollisions(dt);
+    // NPC
+    const ppos = player.inCar ? veh.pos : player.pos;
+    const pvel = player.inCar ? veh.vel : player.vel;
+    obbFromVehicle(veh, this.obbP);
+    this.traffic.update(dt, { px: ppos.x, pz: ppos.z, pvx: pvel.x, pvz: pvel.z, inCar: player.inCar, veh: veh, peds: this.peds.list, pspeed: player.inCar ? veh.speed : player.speed });
+    this.peds.update(dt, { px: ppos.x, pz: ppos.z, inCar: player.inCar, veh, vehObb: this.obbP, vehSpeed: veh.speed, traffic: this.traffic, heroLit: this.hero.garlandProgress > 0.5, mission: story.stage === 'delivery' });
+    story.update(dt, inp);
+    // ефекти
+    this.vehicleFx(dt);
+    this.fx.puffs.update(dt);
+    this.fx.skids.update();
+    this.fx.sparks.update(dt);
+    this.fx.confetti.update(dt);
+    this.fx.throws.update(dt);
+    this.hero.update(dt);
+    this.heroShadow.position.set(veh.pos.x, this.world.groundHeight(veh.pos.x, veh.pos.z) + 0.03, veh.pos.z);
+    this.heroShadow.rotation.z = veh.yaw;
+    // камера
+    if (story.cut && this.rig.cut) this.rig.updateCut(dt);
+    else if (player.inCar) this.rig.updateCar(dt, veh, inp, inp0.down('KeyC') || (inp0.gp && inp0.gp.lb));
+    else this.rig.updateFoot(dt, player, inp);
+    // звук
+    this.camera.getWorldDirection(_f);
+    this.audio.setListener(this.camera.position, _f, this.camera.up);
+    let slip = 0, snow = false;
+    for (const w of veh.wheels) if (w.contact) { slip = Math.max(slip, (w.slide - 2.2) / 7); if (w.surf === SURF.SNOW || w.surf === SURF.ICE) snow = true; }
+    const near = player.inCar ? 1 : clamp(1 - player.pos.distanceTo(veh.pos) / 45, 0, 1) * 0.8;
+    this.audio.updateCar({ rpm: veh.rpm, load: veh.engineOn ? Math.max(veh.input.throttle * (veh.gear < 0 ? 0 : 1), veh.gear < 0 ? veh.input.brake : 0) : 0, on: veh.engineOn, speed: veh.speed, slip, snow, scrape: veh.scrape / 6, spinning: veh.spinning, near }, dt);
+    this.audio.update(dt);
+    for (const e of veh.events) if (e.type === 'shift') this.audio.play('shift');
+    veh.events.length = 0;
+    // світ
+    this.world.update(this.time);
+    this.fx.snow.update(this.time, this.camera);
+    this.updateSkyPos();
+    this.updateLights(dt, ppos);
+    this.pointScale();
+    this.fadeUpdate(dt);
+    // HUD
+    const kmh = Math.abs(veh.fwdSpeed) * 3.6;
+    this.ui.setSpeedo(player.inCar && !story.cut, kmh, veh.gear, veh.rpm, LIMIT);
+    this.ui.setWanted(this.traffic.wanted);
+    this.renderer.fx.uSpeed.value = player.inCar ? clamp((veh.speed - 18) / 22, 0, 1) : 0;
+    this.renderer.fx.uHurt.value = Math.max(0, this.renderer.fx.uHurt.value - dt * 1.5);
+    this.renderer.fx.uFlash.value = Math.max(0, this.renderer.fx.uFlash.value - dt * 3);
+    this.drawMaps(ppos);
+    this.ui.updateBubbles(dt, this.camera);
+  }
+
+  openPause() {
+    this.paused = true;
+    this.input.exitLock();
+    this.ui.pause({
+      music: this.audio.musicOn, quality: this.q.name, canRetry: this.story.stage === 'delivery',
+      toggleMusic: () => { this.audio.setMusic(!this.audio.musicOn); return this.audio.musicOn; },
+      toggleQuality: () => this.cycleQuality(),
+    }).then((a) => {
+      this.paused = false;
+      this.last = performance.now();
+      if (a === 'retry') this.story.restartDelivery();
+      if (a === 'title') { location.reload(); return; }
+      this.input.requestLock();
+    });
+  }
+
+  toggleMap() {
+    this.ui.toggleBigMap(this.mapOpen, { markers: this.mapMarkers(), px: (this.player.inCar ? this.veh.pos : this.player.pos).x, pz: (this.player.inCar ? this.veh.pos : this.player.pos).z, heading: this.player.inCar ? this.veh.yaw : this.player.yaw, places: this.world.places });
+  }
+
+  mapMarkers() {
+    const s = this.story, m = [];
+    if (s.garageMarker && s.garageMarker.visible) m.push({ x: s.G.x, z: s.G.z0 - 2, type: 'target' });
+    if (s.gpMarker && (s.gpMarker.visible || s.stage === 'intro')) m.push({ x: s.gpRing.x, z: s.gpRing.z, type: 'grandpa' });
+    for (const t of s.targets) m.push({ x: t.x, z: t.z, type: t.done ? 'done' : 'gift' });
+    return m;
+  }
+
+  drawMaps(ppos) {
+    this.mapT = (this.mapT || 0) - 1;
+    if (this.mapT > 0) return;
+    this.mapT = 2;
+    const police = this.traffic.cars.filter((c) => c.siren === 'police');
+    const heading = this.player.inCar ? this.veh.yaw : this.player.yaw;
+    this.ui.drawMinimap(ppos.x, ppos.z, heading, this.rig.yaw, this.mapMarkers(), police, this.player.inCar ? null : this.veh.pos);
+  }
+
+  fadeUpdate(dt) {
+    if (!this.fadeDir) return;
+    this.fadeK = clamp(this.fadeK + this.fadeDir * dt / this.fadeDur, 0, 1);
+    if (this.fadeDir > 0 && this.fadeK >= 1) { this.fadeDir = -1; const f = this.fadeMid; this.fadeMid = null; f && f(); }
+    else if (this.fadeDir < 0 && this.fadeK <= 0) this.fadeDir = 0;
+  }
+
+  resetCar() {
+    const v = this.veh;
+    const yaw = v.yaw;
+    v.reset(v.pos.x, v.pos.z, yaw);
+    this.ui.toast('Авто поставлено на колеса');
+  }
+
+  // ---------- зіткнення гравця-авто ----------
+  vehicleCollisions(dt) {
+    const veh = this.veh, W = this.world, o = this.obbP;
+    obbFromVehicle(veh, o);
+    const list = W.query(o.x - 4, o.x + 4, o.z - 4, o.z + 4);
+    const bottom = veh.pos.y - veh.rideH;
+    for (const c of list) {
+      if (c.maxY < bottom + 0.3) continue;
+      const r = c.kind === 'box' ? obbVsBox(o, c) : obbVsCircle(o, c.x, c.z, c.r);
+      if (!r) continue;
+      const imp = resolveVehicleStatic(veh, r, 0.15, 0.3);
+      obbFromVehicle(veh, o);
+      if (imp > 1.5) this.crashFx(r.cx, bottom + 0.6, r.cz, imp, r.nx, r.nz);
+    }
+    for (const c of this.traffic.cars) {
+      if (Math.abs(c.x - o.x) > 7 || Math.abs(c.z - o.z) > 7) continue;
+      obbSet(this.obbN, c.x, c.z, c.yaw, c.hw, c.hl);
+      const r = obbVsObb(o, this.obbN);
+      if (!r) continue;
+      this.traffic.makeLoose(c);
+      const imp = resolveVehicleNpc(veh, c, r);
+      obbFromVehicle(veh, o);
+      if (imp > 0.4) this.traffic.bumped(c, imp);
+      if (imp > 1.5) this.crashFx(r.cx, bottom + 0.6, r.cz, imp, r.nx, r.nz);
+    }
+  }
+
+  crashFx(x, y, z, imp, nx, nz) {
+    const k = clamp(imp / 14, 0, 1);
+    this.audio.play('crash', { pos: _v.set(x, y, z), k });
+    this.rig.shake(0.3 + k * 1.2);
+    if (imp > 4) this.fx.sparks.burst(x, y, z, Math.round(10 + k * 40), 4 + k * 6, [[3, 2.2, 0.8], [3, 1.4, 0.4]], 0.08, 0.6, 9.8, 1.5);
+    if (imp > 3) this.fx.puffs.emit(x, y, z, nx * 1.5, 0.6, nz * 1.5, 0.5, 1.2, 1.4, 0.7, 0.5);
+    if (imp > 7) {
+      const words = ['БАХ!', 'ТРАХ!', 'БУМ!', 'ХРЯСЬ!'];
+      this.ui.pop(words[(Math.random() * words.length) | 0], _v.set(x, y + 1, z), this.camera, '#ff7b1a', 0.9 + k * 0.6);
+      this.renderer.fx.uFlash.value = 0.15 * k;
+      this.renderer.fx.uFlashColor.value.setRGB(1, 0.95, 0.85);
+    }
+  }
+
+  // ---------- дим, сніг, сліди, іскри ----------
+  vehicleFx(dt) {
+    const veh = this.veh, fx = this.fx;
+    if (veh.frozen) return;
+    veh.getBasis(_s, _u, _f);
+    this.puffAcc = (this.puffAcc || 0) + dt;
+    const emit = this.puffAcc > 0.03;
+    if (emit) this.puffAcc = 0;
+    veh.wheels.forEach((w, i) => {
+      const cp = w.cp;
+      const snowy = w.surf === SURF.SNOW || w.surf === SURF.PACKED;
+      if (w.contact && w.slide > 2.2) {
+        if (w.surf !== SURF.SNOW) fx.skids.add(i, cp.x, cp.y, cp.z, _f.x, _f.z, 0.22);
+        else fx.skids.add(i, cp.x, cp.y + 0.01, cp.z, _f.x, _f.z, 0.24);
+        if (emit) {
+          const k = clamp((w.slide - 2.2) / 8, 0, 1);
+          if (snowy || w.surf === SURF.ICE) {
+            fx.puffs.emit(cp.x, cp.y + 0.2, cp.z, -veh.vel.x * 0.15 + (Math.random() - 0.5), 0.8 + Math.random(), -veh.vel.z * 0.15 + (Math.random() - 0.5), 0.35 + k * 0.4, 1.4, 0.9, 1.25, 0.7);
+          } else if (k > 0.15 || veh.spinning) {
+            fx.puffs.emit(cp.x, cp.y + 0.25, cp.z, -veh.vel.x * 0.1 + (Math.random() - 0.5) * 0.8, 0.5 + Math.random() * 0.6, -veh.vel.z * 0.1 + (Math.random() - 0.5) * 0.8, 0.45 + k * 0.5, 1.6 + k, 1.5 + k * 1.5, 0.82, 0.35 + k * 0.4);
+          }
+        }
+      } else fx.skids.cut(i);
+      // сніговий шлейф від швидкого руху по снігу
+      if (w.contact && snowy && veh.speed > 9 && emit && Math.random() < 0.35) fx.puffs.emit(cp.x, cp.y + 0.15, cp.z, -veh.vel.x * 0.1, 0.6, -veh.vel.z * 0.1, 0.3, 1.0, 0.7, 1.3, 0.5);
+    });
+    // іскри від днища
+    if (veh.scrape > 2 && Math.random() < 0.7) {
+      const p = _v.copy(veh.pos).addScaledVector(_u, -veh.rideH + 0.1);
+      fx.sparks.burst(p.x + (Math.random() - 0.5) * 2, p.y, p.z + (Math.random() - 0.5) * 3, 6, 3, [[3, 2, 0.6]], 0.07, 0.4, 9.8, 1);
+    }
+    // приземлення
+    if (this.wasAir > 0.35 && veh.airTime === 0) {
+      this.audio.play('thump', { k: clamp(this.wasAir, 0.3, 1) });
+      this.rig.shake(0.4 + this.wasAir * 0.4);
+      if (this.wasAir > 0.6) this.ui.pop('БУМ!', _v.copy(veh.pos), this.camera, '#ffffff', 0.9);
+    }
+    this.wasAir = veh.airTime;
+    // вихлоп
+    if (veh.engineOn) {
+      this.exT = (this.exT || 0) - dt;
+      if (this.exT <= 0) {
+        this.exT = veh.input.throttle > 0.5 ? 0.05 : 0.18;
+        const t = veh.t;
+        const p = _v.copy(veh.pos).addScaledVector(_f, -t.L / 2 - 0.05).addScaledVector(_u, -veh.rideH + t.clr + 0.15).addScaledVector(_s, 0.45);
+        fx.puffs.emit(p.x, p.y, p.z, -_f.x * 0.8, 0.3, -_f.z * 0.8, 0.12, 0.6, 0.9, 0.9, veh.input.throttle > 0.5 ? 0.35 : 0.2);
+      }
+    }
+  }
+}
+
+const game = new Game();
+game.boot().catch((e) => {
+  console.error(e);
+  const el = document.createElement('div');
+  el.className = 'fatal';
+  el.innerHTML = '<h2>Ой! Щось пішло не так</h2><p>' + String(e && e.message || e) + '</p><p>Спробуй оновити сторінку або увімкнути апаратне прискорення у браузері.</p>';
+  document.body.appendChild(el);
+});
+
+// Налагодження: прокрутити гру вперед без рендеру
+Game.prototype.ff = function (sec, step = 1 / 30) {
+  const n = Math.round(sec / step);
+  for (let i = 0; i < n; i++) { this.update(step); this.input.endFrame(); }
+};
