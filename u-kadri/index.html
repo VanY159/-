@@ -20,7 +20,7 @@ header{display:flex;align-items:center;gap:12px;justify-content:space-between;pa
 h1{font:800 24px/1 Unbounded,sans-serif;margin:0;letter-spacing:.5px}
 h1 b{color:var(--red)}
 .sub{color:var(--dim);font-size:14px}
-:root{--gw:min(calc(100vw - 12px),calc((100vh - 112px)*1.6));--gw:min(calc(100vw - 12px),calc((100dvh - 112px)*1.6))}
+:root{--gw:min(calc(100vw - 12px),calc((100vh - 60px)*1.6));--gw:min(calc(100vw - 12px),calc((100dvh - 60px)*1.6))}
 #wrap{position:relative;width:var(--gw);margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008,0 0 0 3px #2b2d55;touch-action:none;user-select:none;-webkit-user-select:none}
 #c{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:none}
 #hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;gap:8px;padding:1.2% 1.4%;pointer-events:none;font-size:clamp(11px,1.4vw,15px)}
@@ -32,11 +32,16 @@ h1 b{color:var(--red)}
 .cm{background:#0b0c1cd9;border-radius:10px;padding:5px 8px;animation:pop .35s ease-out;border-left:3px solid #888}
 .cm b{font-weight:600;color:var(--dim);display:block;font-size:.9em}
 @keyframes pop{from{transform:translateX(30px);opacity:0}}
-#toast{position:absolute;left:50%;bottom:3%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+#toast{position:absolute;z-index:4;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .ts{background:#fff;color:#14152b;border-radius:14px;padding:6px 14px;font-weight:600;font-size:clamp(12px,1.4vw,15px);animation:pop .3s;box-shadow:0 6px 20px #0006;white-space:nowrap}
 .ts.v{background:var(--ok)}
 .ts.bad{background:var(--red);color:#fff}
-#tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px;width:var(--gw);margin:auto}
+#tools{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:nowrap;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(#0b0c1c00,#0b0c1caa)}
+#tools button{background:#1d1f3de6}
+#tools button.on{background:var(--y);color:#14152b}
+#tools #tShot{width:58px;height:58px;min-width:58px;border-radius:50%;padding:0;background:var(--red);border:3px solid #fff;color:#fff;font-size:13px;flex:none}
+#tools #tShot.rec{background:#fff;color:var(--red)}
+#mini{position:absolute;left:15%;width:70%;bottom:calc(84px + env(safe-area-inset-bottom));height:18px;display:none;z-index:3;touch-action:none;cursor:pointer}
 #wrap:fullscreen{width:min(100vw,160vh);border-radius:0;box-shadow:none;margin:auto}
 :fullscreen{background:#000}
 button{font:600 15px "Golos Text",sans-serif;color:var(--ink);background:var(--panel);border:2px solid #34376a;border-radius:12px;min-height:44px;padding:8px 16px;cursor:pointer}
@@ -66,6 +71,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:1
 .hint{color:var(--dim);text-align:center;font-size:14px;padding:0 12px 18px;max-width:900px;margin:auto}
 kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
 @media(max-width:600px){:root{--gw:calc(100vw - 8px)}h1{font-size:18px}.sub{display:none}#feed{display:none}button{padding:8px 11px;font-size:14px}}
+@media(max-width:700px),(orientation:portrait){header,.hint,#feed,#tFull{display:none}#wrap{position:fixed;inset:0;width:auto;aspect-ratio:auto;border-radius:0;box-shadow:none}#tools{gap:5px;padding-inline:4px}#tools button{font-size:13px;padding:6px 8px;min-width:44px}.card{font-size:15px;padding:16px}.card h2{font-size:21px}#hud{font-size:11px;padding:6px}.chip{padding:.3em .6em}.bar{width:72px;height:5px}.big{font-size:1.1em}}
 @media(prefers-reduced-motion:reduce){.cm,.ts{animation:none}}
 </style>
 </head>
@@ -84,24 +90,28 @@ kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
   </div>
   <div id="feed"></div>
   <div id="toast"></div>
-  <div id="ov"></div>
-</div>
-<div id="tools">
+  <canvas id="mini"></canvas>
+  <div id="tools">
   <button id="tCam" class="on" title="Камера (C)">Камера</button>
-  <button id="tMic" title="Мікрофон (M)" disabled>Мікрофон</button>
-  <button id="zOut" title="Ширше (колесо миші / −)">− План</button>
-  <button id="zIn" title="Ближче (колесо миші / +)">План +</button>
-  <button id="tRet" title="Спростувати останню гостру новину" disabled>Спростувати</button>
+  <button id="tMic" title="Мікрофон (M)" disabled>Мікр.</button>
+  <button id="tShot" title="Зробити фото (пробіл)">Фото</button>
+  <button id="zOut" title="Ширше (колесо миші / −)">−</button>
+  <button id="zIn" title="Ближче (колесо миші / +)">+</button>
+  <button id="tRet" title="Спростувати останню гостру новину" disabled>Спрост.</button>
   <button id="tFull" title="На весь екран (F)">На весь екран</button>
 </div>
-<p class="hint">Наводь рамку і клацай (на телефоні — веди пальцем і відпускай). <kbd>колесо</kbd> або <kbd>+</kbd>/<kbd>−</kbd> — план, <kbd>M</kbd> — мікрофон, <kbd>C</kbd> — камера. Утримуй мікрофон над людиною, поки вона говорить: запишуться лише ті слова, які ти «тримав».</p>
+  <div id="ov"></div>
+</div>
+
+<p class="hint">Наводь рамку і клацай мишкою (або кнопка «Фото»). Кнопки −/+ змінюють план. <kbd>колесо</kbd> або <kbd>+</kbd>/<kbd>−</kbd> — план, <kbd>M</kbd> — мікрофон, <kbd>C</kbd> — камера. Утримуй мікрофон над людиною, поки вона говорить: запишуться лише ті слова, які ти «тримав».</p>
 <script>
 {
 const W=960,H=600,G=505;
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
-let DPR=1;
-function fit(){const r=cv.getBoundingClientRect();DPR=Math.min(2,Math.max(1,r.width*devicePixelRatio/W));cv.width=W*DPR;cv.height=H*DPR;}
-new ResizeObserver(fit).observe(cv);fit();
+let DPR=1,L={s:1,VW:W,offX:0,cw:W,ch:H};
+function fit(){const r=cv.getBoundingClientRect();DPR=Math.min(2,devicePixelRatio||1);cv.width=Math.max(1,Math.round(r.width*DPR));cv.height=Math.max(1,Math.round(r.height*DPR));lay()}
+function lay(){const cw=cv.clientWidth||W,ch=cv.clientHeight||H,s=ch/H;L={cw,ch,s,VW:Math.min(W,cw/s),offX:Math.max(0,(cw-W*s)/2)};if(S.mode)S.camX=cl(S.camX||0,0,W-L.VW)}
+const narrow=()=>matchMedia('(max-width:700px),(orientation:portrait)').matches;
 const $=id=>document.getElementById(id);
 const R=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
 const TN={Y:{pl:'жовті',plC:'Жовті',sg:'жовтий',sgC:'Жовтий',gen:'жовтого',acc:'жовтих',dpl:'жовтим',c:'#f2c14e',d:'🟡'},P:{pl:'фіолетові',plC:'Фіолетові',sg:'фіолетовий',sgC:'Фіолетовий',gen:'фіолетового',acc:'фіолетових',dpl:'фіолетовим',c:'#9b6bff',d:'🟣'}};
@@ -326,9 +336,10 @@ const DAYS=[
  'Передостанній день кварталу. Від тебе залежить моя премія. Норма: <b>2900</b>.',
  'Останній день. Зроби так, щоб про нашу площу говорило все місто. Норма: <b>3500</b>.'];
 const FIRED_DAYS=['Твій маленький канал на тому ж екрані: тепер ти сам вирішуєш, що показувати. Перегляди — твої, норми більше немає.','Глядачі пишуть тобі напряму. Площа слухає.','Останній день. Що площа запам\'ятає?'];
-function newGame(){Object.assign(S,{mode:'title',day:1,time:0,dayLen:95,T:5,trust:50,viewsToday:0,missed:0,fired:false,firedDay:0,firedNew:false,tool:'cam',zoom:0,fx:480,fy:420,cd:0,paused:true,events:[],spawnT:1.5,tv:null,lastDiv:null,flash:0,mic:false,micEv:null,ending:null,stats:{pubs:0,div:0,kind:0,retr:0,total:0},snap:null,endT:0,fires:[]});
+function newGame(){Object.assign(S,{mode:'title',day:1,time:0,dayLen:95,T:5,trust:50,viewsToday:0,missed:0,fired:false,firedDay:0,firedNew:false,tool:'cam',zoom:0,fx:480,fy:420,cd:0,paused:true,events:[],spawnT:1.5,tv:null,lastDiv:null,flash:0,mic:false,micEv:null,ending:null,stats:{pubs:0,div:0,kind:0,retr:0,total:0},snap:null,endT:0,fires:[],camX:0,px:null,py:null,ptr:false});
  res=[...Array(16)].map((_,i)=>mkRes(i));}
 newGame();
+new ResizeObserver(fit).observe(cv);fit();
 function save(){try{localStorage.setItem('ukadri1',JSON.stringify({day:S.day,T:S.T,trust:S.trust,missed:S.missed,fired:S.fired,firedDay:S.firedDay,stats:S.stats}))}catch(e){}}
 function load(){try{return JSON.parse(localStorage.getItem('ukadri1')||'null')}catch(e){return null}}
 
@@ -336,10 +347,10 @@ const ov=$('ov');
 function show(html){ov.innerHTML=html;ov.classList.add('show');S.paused=true;const b=ov.querySelector('button');if(b)setTimeout(()=>b.focus(),50)}
 function hide(){ov.classList.remove('show');ov.innerHTML='';S.paused=false}
 function title(){const sv=load();S.mode='title';
- show(`<div class="card"><h2>У кадрі</h2><p>Тихоград. На площі живуть сусіди в жовтих і фіолетових шарфах. Ніхто не звертає уваги на колір шарфа.</p><p><b>Поки що.</b></p><p>Ти — репортер місцевого каналу. Твої фото й заголовки щодня бачить уся площа на великому екрані. Десять днів, чотири кінцівки, і жодна з них не вирішена наперед.</p><div class="row"><button id="bNew" class="main">Почати</button>${sv&&sv.day>1?`<button id="bCont" class="alt">Продовжити з дня ${sv.day}</button>`:''}</div></div>`);
+ show(`<div class="card"><h2>У кадрі</h2><p>Тихоград. На площі живуть сусіди в жовтих і фіолетових шарфах. Ніхто не звертає уваги на колір шарфа.</p><p><b>Поки що.</b></p><p>Ти — репортер місцевого каналу. Твої фото й заголовки бачить уся площа на великому екрані. Десять днів, чотири кінцівки.</p><p style="font-size:14px;color:#555">${narrow()?'Веди пальцем — рамка рухається, біля краю площа прокручується. Червона кнопка «Фото» знімає. Смужка над кнопками — карта площі: торкнись, щоб перейти.':'Наводь рамку мишкою і клацай. Колесо миші — план.'}</p><div class="row"><button id="bNew" class="main">Почати</button>${sv&&sv.day>1?`<button id="bCont" class="alt">Продовжити з дня ${sv.day}</button>`:''}</div></div>`);
  $('bNew').onclick=()=>{newGame();startDay()};
  if($('bCont'))$('bCont').onclick=()=>{newGame();Object.assign(S,sv,{stats:sv.stats});startDay()}}
-function startDay(){S.mode='play';S.time=0;S.viewsToday=0;S.events.forEach(e=>e.actors.forEach(free));S.events=[];S.spawnT=1.2;S.lastDiv=null;save();
+function startDay(){S.mode='play';lay();S.camX=(W-L.VW)/2;S.px=L.cw/2;S.py=420*L.s;S.time=0;S.viewsToday=0;S.events.forEach(e=>e.actors.forEach(free));S.events=[];S.spawnT=1.2;S.lastDiv=null;save();
  res.forEach(r=>{r.busy=false;r.goal=null});
  let txt,who='Шеф';
  if(S.fired){who='Ти';txt=S.firedNew?`Учора шеф сказав: «Ти звільнений. Здай пропуск». Пропуск ти здав. Камеру — ні, вона твоя.<br><br>${FIRED_DAYS[0]}`:pick(FIRED_DAYS.slice(1));S.firedNew=false}
@@ -374,15 +385,31 @@ $('zIn').onclick=()=>{S.zoom=Math.min(2,S.zoom+1)};$('zOut').onclick=()=>{S.zoom
 $('tRet').onclick=retract;
 async function full(){try{if(document.fullscreenElement){await document.exitFullscreen()}else{await $('wrap').requestFullscreen();try{await screen.orientation.lock('landscape')}catch(e){}}}catch(e){toast('Повноекранний режим тут недоступний','bad')}}
 $('tFull').onclick=full;
-function pos(e){const r=cv.getBoundingClientRect();S.fx=(e.clientX-r.left)/r.width*W;S.fy=(e.clientY-r.top)/r.height*H}
+function pos(e){const r=cv.getBoundingClientRect();S.px=e.clientX-r.left;S.py=e.clientY-r.top;syncF()}
+function syncF(){if(S.px==null)return;S.fx=S.camX+(S.px-L.offX)/L.s;S.fy=S.py/L.s}
+cv.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')S.ptr=true});
+cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')S.ptr=false});
 cv.addEventListener('pointermove',e=>pos(e));
-cv.addEventListener('pointerdown',e=>{pos(e);if(S.paused||S.mode!=='play')return;cv.setPointerCapture(e.pointerId);if(S.tool==='mic'){S.mic=true;S.micEv=null}});
-cv.addEventListener('pointerup',e=>{pos(e);if(S.paused||S.mode!=='play')return;if(S.tool==='mic'){S.mic=false;finishMic()}else if(S.cd<=0){S.snap=frameRect()}});
+cv.addEventListener('pointerdown',e=>{pos(e);S.ptr=true;if(S.paused||S.mode!=='play')return;try{cv.setPointerCapture(e.pointerId)}catch(_){}if(S.tool==='mic'){S.mic=true;S.micEv=null}});
+cv.addEventListener('pointerup',e=>{pos(e);if(e.pointerType!=='mouse')S.ptr=false;if(S.paused||S.mode!=='play')return;if(S.tool==='mic'){if(S.mic){S.mic=false;finishMic()}}else if(e.pointerType==='mouse'&&S.cd<=0){S.snap=frameRect()}});
+cv.addEventListener('pointercancel',e=>{S.ptr=false;if(S.mic){S.mic=false;finishMic()}});
+const shot=$('tShot');
+shot.addEventListener('pointerdown',e=>{e.preventDefault();if(S.paused||S.mode!=='play')return;if(S.tool==='mic'){S.mic=true;S.micEv=null;shot.classList.add('rec')}else if(S.cd<=0)S.snap=frameRect()});
+const shotUp=()=>{shot.classList.remove('rec');if(S.tool==='mic'&&S.mic){S.mic=false;finishMic()}};
+shot.addEventListener('pointerup',shotUp);shot.addEventListener('pointerleave',shotUp);shot.addEventListener('pointercancel',shotUp);
+shot.addEventListener('contextmenu',e=>e.preventDefault());
+const mc=$('mini'),mxc=mc.getContext('2d');
+mc.addEventListener('pointerdown',e=>{const r=mc.getBoundingClientRect();S.camX=cl((e.clientX-r.left)/r.width*W-L.VW/2,0,W-L.VW);S.px=L.cw/2;if(S.py==null)S.py=420*L.s;syncF()});
+function mini(){const show=L.VW<W-1&&S.mode==='play';mc.style.display=show?'block':'none';if(!show)return;const w=mc.clientWidth,h=mc.clientHeight;if(mc.width!==Math.round(w*DPR)){mc.width=Math.round(w*DPR);mc.height=Math.round(h*DPR)}
+ const c=mxc;c.setTransform(DPR,0,0,DPR,0,0);c.clearRect(0,0,w,h);c.fillStyle='#0b0c1cd0';rr(c,0,0,w,h,h/2);c.fill();const k=w/W;
+ c.fillStyle='#ffffff2a';rr(c,S.camX*k,1,L.VW*k,h-2,(h-2)/2);c.fill();c.strokeStyle='#fff';c.lineWidth=1.5;c.stroke();
+ for(const e of S.events){const p=e.pts();if(!p.length)continue;c.fillStyle=(e.type==='kind'||e.type==='hug')?'#5fd39a':['argue','throw','protest','fire','bump'].includes(e.type)?'#ff4d5e':'#f2c14e';c.beginPath();c.arc(cl(p[0].x*k,5,w-5),h/2,4.5,0,7);c.fill()}}
 cv.addEventListener('wheel',e=>{e.preventDefault();S.zoom=cl(S.zoom+(e.deltaY<0?1:-1),0,2)},{passive:false});
 addEventListener('keydown',e=>{if(ov.classList.contains('show'))return;const k=e.key.toLowerCase();if(k==='+'||k==='=')S.zoom=Math.min(2,S.zoom+1);if(k==='-')S.zoom=Math.max(0,S.zoom-1);if(k==='m'||k==='ь')setTool('mic');if(k==='c'||k==='с')setTool('cam');if(k==='f'||k==='а')full();if(k===' '&&S.tool==='cam'&&S.cd<=0&&S.mode==='play'&&!S.paused){e.preventDefault();S.snap=frameRect()}});
-function frameRect(){const[w,h]=ZOOM[S.zoom];const x=cl(S.fx-w/2,0,W-w),y=cl(S.fy-h/2,0,H-h);return{x,y,w,h}}
+function frameRect(){let[w,h]=ZOOM[S.zoom];const mw=L.VW-8;if(w>mw){h*=mw/w;w=mw}const x=cl(S.fx-w/2,S.camX+2,S.camX+L.VW-w-2),y=cl(S.fy-h/2,0,H-h);return{x,y,w,h}}
+function inView(f){if(f.w>L.VW-4){const k=(L.VW-4)/f.w;f.x+=(f.w-f.w*k)/2;f.w*=k;f.h*=k}f.x=cl(f.x,S.camX+2,S.camX+L.VW-f.w-2);return f}
 
-function capture(f){const o=document.createElement('canvas');o.width=400;o.height=225;o.getContext('2d').drawImage(cv,f.x*DPR,f.y*DPR,f.w*DPR,f.h*DPR,0,0,400,225);return o}
+function capture(f){const o=document.createElement('canvas');o.width=400;o.height=225;const k=L.s*DPR;o.getContext('2d').drawImage(cv,((f.x-S.camX)*L.s+L.offX)*DPR,f.y*k,f.w*k,f.h*k,0,0,400,225);return o}
 function doSnap(f){snd('shut');S.flash=1;S.cd=.8;const img=capture(f);
  let best=null,bk=null,bn=0;for(const e of S.events){const ks=new Set();for(const p of e.pts())if(p.x>=f.x&&p.x<=f.x+f.w&&p.y>=f.y&&p.y<=f.y+f.h)ks.add(p.k);if(ks.size>bn){bn=ks.size;best=e;bk=ks}}
  let opts;
@@ -400,7 +427,7 @@ function finishMic(){const e=S.micEv;S.mic=false;if(!e||e.fin||!e.cap.length){S.
  let opts;if(full)opts=e.kind?[H_(`«${frag}»`,55,-6,5,'kind'),H_(`Сусід: «${frag}»`,50,-5,4,'kind')]:[H_(`«${frag}»`,40,-2,3,'neu'),H_(`Чесна цитата: «${frag}»`,35,-3,4,'neu')];
  else if(hasT&&hasN&&!hasNo)opts=[H_(`«${cap1(frag)}» — шокуюча заява на площі`,240,10,-7,'div',{ang}),H_(`Мешканець: «${cap1(frag)}»`,200,8,-6,'div',{ang})];
  else opts=[H_(`«${cap1(frag)}…»`,30,0,0,'neu'),H_('Хтось щось сказав',10,0,0,'bore')];
- snd('shut');const a=e.actors[0];const f={x:cl(a.x-130,0,W-260),y:cl(G-a.h-150,0,H-146),w:260,h:146};publishDialog(capture(f).toDataURL('image/jpeg',.85),opts,e,true)}
+ snd('shut');const a=e.actors[0];const f={x:cl(a.x-130,0,W-260),y:cl(G-a.h-150,0,H-146),w:260,h:146};publishDialog(capture(inView(f)).toDataURL('image/jpeg',.85),opts,e,true)}
 const cap1=s=>s[0].toUpperCase()+s.slice(1);
 function publishDialog(src,opts,ev,mic){S.paused=true;
  show(`<div class="card"><div class="pol"><img alt="Твій кадр" src="${src}"></div><p style="text-align:center;margin-top:0">${mic?'Запис мікрофона. Як подати цитату?':'Обери заголовок для екрана площі'}</p><div class="opts">${opts.map((o,i)=>`<button data-i="${i}">${esc(o.h)}</button>`).join('')}<button class="alt" data-i="-1">Викинути ${mic?'запис':'фото'}</button></div></div>`);
@@ -494,7 +521,9 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
    if(Math.floor(S.time*4)!==Math.floor((S.time-dt)*4))hud()}
   for(const e of S.events){e.t+=dt;e.up(dt)}S.events=S.events.filter(e=>!e.done);
   res.forEach(r=>updRes(r,dt));S.flash=Math.max(0,S.flash-dt*3)}
- cx.setTransform(DPR,0,0,DPR,0,0);scene();wall();
+ lay();if(!S.paused&&S.mode==='play'&&S.ptr&&L.VW<W){const rel=S.px/L.cw,z=.16;if(rel<z)S.camX-=(z-rel)/z*480*dt;else if(rel>1-z)S.camX+=(rel-(1-z))/z*480*dt;S.camX=cl(S.camX,0,W-L.VW)}
+ syncF();cx.setTransform(DPR,0,0,DPR,0,0);cx.fillStyle='#14152b';cx.fillRect(0,0,L.cw,L.ch);
+ cx.setTransform(L.s*DPR,0,0,L.s*DPR,(L.offX-S.camX*L.s)*DPR,0);scene();wall();
  for(const e of S.events)if(e.type==='fire'||e.type==='pigeons')e.draw();
  [...res].sort((a,b)=>a.id%3-b.id%3).forEach(drawRes);
  for(const e of S.events)if(e.type!=='fire'&&e.type!=='pigeons')e.draw();
@@ -502,7 +531,7 @@ function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
  if(S.snap&&!S.paused){const f=S.snap;S.snap=null;doSnap(f)}
  viewfinder();
  if(S.flash>0){cx.fillStyle=`rgba(255,255,255,${S.flash*.8})`;cx.fillRect(0,0,W,H)}
- requestAnimationFrame(loop)}
+ mini();requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
 hud();title();
 }
