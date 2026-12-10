@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>У кадрі</title>
+<meta name="claude:search" content="Браузерна гра про репортера маленької площі: наводиш рамку камери, фотографуєш події, обираєш заголовок, і мешканці в жовтих та фіолетових шарфах реагують на новини з екрана. Десять днів, кадрування контексту, мікрофон для обрізання цитат, спростування і чотири кінцівки. Сатира про медіа та поляризацію в жанрі коротких наративних ігор.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: іронічна вечірня телестудія маленького міста
+   IDEA: камера-видошукач над площею, великий вуличний екран у центрі
+   PICTURE: сама площа — живі мешканці-квасолини у шарфах
+   COLOUR and TYPE: глибокий синьо-чорнильний корпус, жовтий і фіолетовий — команди, червоний — ефір; Unbounded + Golos Text
+   LAYOUT: заголовок-смуга, ігрове полотно 16:10, під ним панель інструментів; стрічка коментарів у полотні */
+:root{color-scheme:dark;--bg:#14152b;--panel:#1d1f3d;--ink:#f4f1ea;--dim:#a9a8c4;--y:#f2c14e;--p:#9b6bff;--red:#ff4d5e;--ok:#5fd39a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(circle at 50% -20%,#2c2f63,var(--bg) 60%);color:var(--ink);font:16px/1.5 "Golos Text",system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+header{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px max(2vw,12px);max-width:1240px;margin:auto;flex-wrap:wrap}
+h1{font:800 24px/1 Unbounded,sans-serif;margin:0;letter-spacing:.5px}
+h1 b{color:var(--red)}
+.sub{color:var(--dim);font-size:14px}
+#wrap{position:relative;max-width:1240px;margin:0 auto;aspect-ratio:16/10;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px #0008,0 0 0 3px #2b2d55;touch-action:none;user-select:none;-webkit-user-select:none}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:none}
+#hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;gap:8px;padding:1.2% 1.4%;pointer-events:none;font-size:clamp(11px,1.4vw,15px)}
+.chip{background:#0b0c1ccc;border-radius:10px;padding:.4em .8em;backdrop-filter:blur(4px)}
+.big{font:800 1.25em/1.1 Unbounded,sans-serif}
+.bar{height:7px;border-radius:4px;background:#ffffff22;overflow:hidden;margin-top:3px;width:clamp(80px,13vw,160px)}
+.bar i{display:block;height:100%;border-radius:4px;transition:width .4s}
+#feed{position:absolute;right:1.2%;top:20%;width:clamp(130px,21%,240px);display:flex;flex-direction:column;gap:5px;pointer-events:none;font-size:clamp(10px,1.15vw,13px)}
+.cm{background:#0b0c1cd9;border-radius:10px;padding:5px 8px;animation:pop .35s ease-out;border-left:3px solid #888}
+.cm b{font-weight:600;color:var(--dim);display:block;font-size:.9em}
+@keyframes pop{from{transform:translateX(30px);opacity:0}}
+#toast{position:absolute;left:50%;bottom:3%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.ts{background:#fff;color:#14152b;border-radius:14px;padding:6px 14px;font-weight:600;font-size:clamp(12px,1.4vw,15px);animation:pop .3s;box-shadow:0 6px 20px #0006;white-space:nowrap}
+.ts.v{background:var(--ok)}
+.ts.bad{background:var(--red);color:#fff}
+#tools{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px;max-width:1240px;margin:auto}
+button{font:600 15px "Golos Text",sans-serif;color:var(--ink);background:var(--panel);border:2px solid #34376a;border-radius:12px;min-height:44px;padding:8px 16px;cursor:pointer}
+button:hover{border-color:#6a6fc4}
+button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+button.on{background:var(--y);color:#14152b;border-color:var(--y)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.main{background:var(--red);border-color:var(--red);color:#fff;font-size:17px;padding:10px 26px}
+#ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#08091acc;padding:2%;z-index:5}
+#ov.show{display:flex}
+.card{background:#f6f1e6;color:#1b1c33;border-radius:16px;padding:clamp(14px,2.5vw,26px);width:min(640px,100%);max-height:100%;overflow:auto;box-shadow:0 20px 60px #000a}
+.card h2{font:800 clamp(18px,2.6vw,28px)/1.1 Unbounded,sans-serif;margin:0 0 10px}
+.card p{margin:.4em 0}
+.card button{background:#1b1c33;color:#fff;border-color:#1b1c33}
+.card button.alt{background:transparent;color:#1b1c33}
+.boss{display:flex;gap:12px;align-items:flex-start}
+.ava{flex:none;width:52px;height:52px;border-radius:50%;background:#1b1c33;display:grid;place-items:center;color:#fff;font:800 13px Unbounded}
+.msg{background:#fff;border-radius:4px 14px 14px 14px;padding:10px 14px;box-shadow:0 2px 0 #0001}
+.pol{background:#fff;padding:8px 8px 4px;border-radius:4px;box-shadow:0 6px 18px #0003;transform:rotate(-1.5deg);margin:0 auto 12px;width:min(380px,90%)}
+.pol img{width:100%;display:block;border-radius:2px}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{text-align:left;font-size:clamp(14px,1.7vw,16px);line-height:1.3}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.stats div{background:#fff;border-radius:10px;padding:8px 10px;font-size:13px}
+.stats b{display:block;font:800 20px Unbounded}
+.hint{color:var(--dim);text-align:center;font-size:14px;padding:0 12px 18px;max-width:900px;margin:auto}
+kbd{background:#2b2d55;border-radius:5px;padding:1px 6px;font-size:13px}
+@media(max-width:600px){h1{font-size:18px}.sub{display:none}#feed{display:none}button{padding:8px 11px;font-size:14px}}
+@media(prefers-reduced-motion:reduce){.cm,.ts{animation:none}}
+</style>
+</head>
+<body>
+<header><h1>У <b>●</b> КАДРІ</h1><span class="sub">Гра про рамку, заголовки і одну маленьку площу</span></header>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div class="chip"><div class="big" id="hDay">День 1</div><div id="hClock">09:00</div></div>
+    <div class="chip" id="hStats">
+      <div><span id="hViewsL">Перегляди</span>: <b id="hViews">0</b><span id="hQuota"> / 150</span></div>
+      <div class="bar"><i id="bQ" style="background:var(--ok);width:0"></i></div>
+      <div style="margin-top:4px">Напруга</div><div class="bar"><i id="bT" style="background:var(--red)"></i></div>
+      <div style="margin-top:4px">Довіра</div><div class="bar"><i id="bR" style="background:#6ad1ff"></i></div>
+    </div>
+  </div>
+  <div id="feed"></div>
+  <div id="toast"></div>
+  <div id="ov"></div>
+</div>
+<div id="tools">
+  <button id="tCam" class="on" title="Камера (C)">Камера</button>
+  <button id="tMic" title="Мікрофон (M)" disabled>Мікрофон</button>
+  <button id="zOut" title="Ширше (колесо миші / −)">− План</button>
+  <button id="zIn" title="Ближче (колесо миші / +)">План +</button>
+  <button id="tRet" title="Спростувати останню гостру новину" disabled>Спростувати</button>
+</div>
+<p class="hint">Наводь рамку і клацай (на телефоні — веди пальцем і відпускай). <kbd>колесо</kbd> або <kbd>+</kbd>/<kbd>−</kbd> — план, <kbd>M</kbd> — мікрофон, <kbd>C</kbd> — камера. Утримуй мікрофон над людиною, поки вона говорить: запишуться лише ті слова, які ти «тримав».</p>
+<script>
+{
+const W=960,H=600,G=505;
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+let DPR=1;
+function fit(){const r=cv.getBoundingClientRect();DPR=Math.min(2,Math.max(1,r.width*devicePixelRatio/W));cv.width=W*DPR;cv.height=H*DPR;}
+new ResizeObserver(fit).observe(cv);fit();
+const $=id=>document.getElementById(id);
+const R=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)],cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+const TN={Y:{pl:'жовті',plC:'Жовті',sg:'жовтий',sgC:'Жовтий',gen:'жовтого',acc:'жовтих',dpl:'жовтим',c:'#f2c14e',d:'🟡'},P:{pl:'фіолетові',plC:'Фіолетові',sg:'фіолетовий',sgC:'Фіолетовий',gen:'фіолетового',acc:'фіолетових',dpl:'фіолетовим',c:'#9b6bff',d:'🟣'}};
+const OT=t=>t==='Y'?'P':'Y';
+const QUOTA=[150,300,500,800,1100,1500,1900,2400,2900,3500];
+const ZOOM=[[360,203],[240,135],[150,84]],ZMUL=[1,1.15,1.4];
+const BODY=['#efe3d0','#e2c9a6','#c99f78','#a77655','#7d5540','#f3d9c4'];
+const S={};
+let res=[];
+
+/* ---------- аудіо ---------- */
+let AC=null;
+function snd(type){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();o.connect(g);g.connect(AC.destination);
+ const P={shut:['square',900,120,.08,.12],pub:['triangle',660,990,.15,.25],word:['sine',520,520,.03,.04],bad:['sawtooth',200,90,.1,.35],good:['sine',520,880,.12,.35],tick:['sine',880,880,.05,.06]}[type];
+ o.type=P[0];o.frequency.setValueAtTime(P[1],t);o.frequency.exponentialRampToValueAtTime(P[2],t+P[4]);g.gain.setValueAtTime(P[3],t);g.gain.exponentialRampToValueAtTime(.001,t+P[4]);o.start(t);o.stop(t+P[4]+.02);}catch(e){}}
+
+/* ---------- мешканці ---------- */
+function mkRes(i){return{id:i,team:i%2?'Y':'P',x:R(60,900),dir:Math.random()<.5?-1:1,sp:R(30,44),body:pick(BODY),hat:Math.random()<.35?pick(['#3d405b','#e07a5f','#81b29a','#222']):null,h:R(56,68),anger:0,fear:0,joy:0,busy:false,goal:null,wait:R(0,3),wt:R(0,9),look:0,emo:null,emoT:0,rot:0,face:0,splat:0,bob:0}}
+function moveTo(r,gx,sp,dt){const d=gx-r.x;if(Math.abs(d)<2){r.x=gx;return true}r.dir=Math.sign(d);r.x+=Math.sign(d)*Math.min(Math.abs(d),sp*dt);r.wt+=dt;return false}
+function target(r){let lo=40,hi=920;const sep=cl((S.T-35)/45,0,1);
+ if(S.ending==='good')return R(60,900);
+ if(S.T>=75||S.ending==='divided'||Math.random()<sep){if(r.team==='Y')hi=455;else lo=505}
+ return R(lo,hi)}
+function updRes(r,dt){
+ r.anger=Math.max(0,r.anger-dt*.02);r.fear=Math.max(0,r.fear-dt*.03);r.joy=Math.max(0,r.joy-dt*.03);
+ r.emoT-=dt;r.look-=dt;r.splat=Math.max(0,r.splat-dt*.08);r.bob+=dt;
+ if(r.busy){if(r.goal!=null&&moveTo(r,r.goal,95,dt))r.goal=null;return}
+ const sp=r.sp*(1+r.anger*.6+(S.ending==='riot'?1.5:0));
+ if(r.goal==null){r.wait-=dt;if(r.wait<=0)r.goal=target(r)}
+ else if(moveTo(r,r.goal,sp,dt)){r.goal=null;r.wait=R(1,4)}
+ if(S.T>=75||S.ending==='divided'){if(r.team==='Y'&&r.x>458)r.x-=60*dt;if(r.team==='P'&&r.x<502)r.x+=60*dt}
+}
+function moodOf(r){const a=cl(r.anger+Math.max(0,(S.T-30)/90),0,1);return{a,f:r.fear,j:r.joy}}
+function drawRes(r){
+ const c=cx,h=r.h,w=30,m=moodOf(r);
+ let bounce=(r.goal!=null&&!r.rot)?Math.abs(Math.sin(r.wt*9))*3:0;
+ if(S.ending==='good')bounce=Math.abs(Math.sin(r.bob*5+r.id))*12;
+ c.save();c.translate(r.x,G-bounce);
+ c.fillStyle='#0003';c.beginPath();c.ellipse(0,bounce,18,4,0,0,7);c.fill();
+ c.rotate(r.rot);
+ // ноги
+ c.strokeStyle='#2a2a40';c.lineWidth=4;c.lineCap='round';const lg=(r.goal!=null&&!r.rot)?Math.sin(r.wt*9)*5:0;
+ c.beginPath();c.moveTo(-6,-10);c.lineTo(-6+lg,0);c.moveTo(6,-10);c.lineTo(6-lg,0);c.stroke();
+ // тіло
+ const g=c.createLinearGradient(-w/2,0,w/2,0);g.addColorStop(0,r.body);g.addColorStop(1,shade(r.body,-.18));
+ c.fillStyle=g;rr(c,-w/2,-h,w,h-8,15);c.fill();
+ c.fillStyle='#ffffff30';rr(c,-w/2+4,-h+5,6,h-24,3);c.fill();
+ // шарф
+ const tc=TN[r.team].c;c.fillStyle=tc;rr(c,-w/2-1,-h+28,w+2,8,4);c.fill();
+ c.save();c.translate(-r.dir*8,-h+33);c.rotate(-r.dir*.3+Math.sin(r.wt*6+r.id)*.12);c.fillStyle=shade(tc,-.12);rr(c,-3,0,7,16,3);c.fill();c.restore();
+ if(r.hat){c.fillStyle=r.hat;rr(c,-11,-h-9,22,11,4);c.fill();rr(c,-16,-h+-1,32,4,2);c.fill()}
+ // обличчя
+ const lx=r.look>0?(480-r.x)/480*3:r.dir*2.5,ly=r.look>0?-2:0,ey=-h+13;
+ c.fillStyle='#fff';c.beginPath();c.ellipse(-6+lx*.4,ey,4.5,5,0,0,7);c.ellipse(6+lx*.4,ey,4.5,5,0,0,7);c.fill();
+ c.fillStyle='#1b1c33';c.beginPath();c.arc(-6+lx,ey+ly+(m.f>.3?-1:0),2.2,0,7);c.arc(6+lx,ey+ly,2.2,0,7);c.fill();
+ c.strokeStyle='#1b1c33';c.lineWidth=2;c.beginPath();
+ if(m.a>.35){c.moveTo(-10,ey-8);c.lineTo(-3,ey-5);c.moveTo(10,ey-8);c.lineTo(3,ey-5)}
+ else if(m.f>.3){c.moveTo(-10,ey-6);c.lineTo(-3,ey-9);c.moveTo(10,ey-6);c.lineTo(3,ey-9)}
+ c.stroke();
+ c.beginPath();const my=ey+12;
+ if(m.j>.3||S.ending==='good'){c.arc(lx*.3,my-3,5,.2,Math.PI-.2)}
+ else if(m.f>.3){c.ellipse(lx*.3,my,2.5,3.5,0,0,7)}
+ else if(m.a>.35){c.moveTo(-5+lx*.3,my+2);c.quadraticCurveTo(lx*.3,my-4,5+lx*.3,my+2)}
+ else{c.moveTo(-4+lx*.3,my);c.lineTo(4+lx*.3,my)}
+ c.stroke();
+ if(r.splat>0){c.globalAlpha=Math.min(1,r.splat*2);c.fillStyle='#e23b3b';c.beginPath();c.arc(4,ey+2,7,0,7);c.arc(-3,ey+6,4,0,7);c.fill();c.globalAlpha=1}
+ c.restore();
+ if(r.emoT>0){c.font='20px serif';c.textAlign='center';c.globalAlpha=Math.min(1,r.emoT);c.fillText(r.emo,r.x,G-h-24-(2-r.emoT)*8);c.globalAlpha=1}
+}
+function shade(hex,p){const n=parseInt(hex.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=v=>cl(Math.round(v+(p<0?v*p:(255-v)*p)),0,255);return'#'+((1<<24)+(f(r)<<16)+(f(g)<<8)+f(b)).toString(16).slice(1)}
+function rr(c,x,y,w,h,r){c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h)}
+const head=r=>({x:r.x,y:G-r.h*.6});
+
+/* ---------- події ---------- */
+function grab(team,nx,ex=[]){let b=null,bd=1e9;for(const r of res)if(!r.busy&&(!team||r.team===team)&&!ex.includes(r)){const d=Math.abs(r.x-nx);if(d<bd){bd=d;b=r}}if(b){b.busy=true;b.goal=null}return b}
+function free(r){if(!r)return;r.busy=false;r.goal=null;r.wait=R(.5,2);r.rot=0}
+function freeX(cross){if(cross&&S.T>=55)return R(440,520);for(let k=0;k<30;k++){const x=R(110,850);if(S.events.every(e=>Math.abs(e.x-x)>170)&&Math.abs(x-480)>(S.T>=75?50:0))return x}return R(110,850)}
+const H_=(h,v,t,tr,cat,ex={})=>Object.assign({h,v,t,tr,cat},ex);
+function bubble(x,y,txt,col='#fff',ink='#1b1c33'){cx.font='600 13px "Golos Text",sans-serif';const w=cx.measureText(txt).width+16;cx.fillStyle=col;rr(cx,x-w/2,y-24,w,22,10);cx.fill();cx.beginPath();cx.moveTo(x-5,y-3);cx.lineTo(x,y+5);cx.lineTo(x+5,y-3);cx.fill();cx.fillStyle=ink;cx.textAlign='center';cx.fillText(txt,x,y-8)}
+function gathered(e){return e.actors.every(a=>a.goal==null)}
+
+const EV={
+ cat(){const x=pick([150,810]);return{type:'cat',x,t:0,dur:13,actors:[],
+  up(dt){if(this.t>this.dur)this.done=true},
+  pts(){return this.t<this.dur-1?[{k:'cat',x:this.x,y:G-160}]:[]},
+  draw(){const y=G-158,s=this.t<.6?this.t/.6:1;cx.save();cx.translate(this.x,y);cx.scale(s,s);cx.fillStyle='#e8893a';cx.beginPath();cx.ellipse(0,0,13,9,0,0,7);cx.fill();cx.beginPath();cx.arc(10,-8,8,0,7);cx.fill();cx.beginPath();cx.moveTo(5,-14);cx.lineTo(7,-21);cx.lineTo(11,-15);cx.moveTo(12,-15);cx.lineTo(16,-21);cx.lineTo(17,-12);cx.fill();cx.strokeStyle='#e8893a';cx.lineWidth=4;cx.lineCap='round';cx.beginPath();cx.moveTo(-12,0);cx.quadraticCurveTo(-22,8+Math.sin(this.t*4)*6,-18,20);cx.stroke();cx.fillStyle='#222';cx.fillRect(8,-10,2,3);cx.fillRect(13,-10,2,3);cx.restore();if(this.t%4<1.2)bubble(this.x+20,y-26,'мяу?')},
+  opts(k){return[H_('Кіт застряг на ліхтарі! Хто врятує?',85,0,0,'cute'),H_('Пухнастий король площі',70,0,1,'cute')]}}},
+ pigeons(){const x=freeX(),a=grab(null,x);if(!a)return null;a.goal=x;return{type:'pigeons',x,t:0,dur:12,actors:[a],b:[...Array(5)].map((_,i)=>({o:R(-50,50),p:R(0,6)})),
+  up(dt){if(this.t>this.dur){free(a);this.done=true}},
+  pts(){return a.goal==null?[{k:'a',...head(a)},{k:'b',x:a.x+10,y:G-8}]:[]},
+  draw(){if(a.goal!=null)return;for(const b of this.b){const bx=a.x+b.o+Math.sin(this.t+b.p)*8,hop=Math.abs(Math.sin(this.t*5+b.p))*3;cx.fillStyle='#8d93a8';cx.beginPath();cx.ellipse(bx,G-6-hop,8,5,0,0,7);cx.fill();cx.beginPath();cx.arc(bx+6,G-11-hop,4,0,7);cx.fill();cx.fillStyle='#f0a030';cx.fillRect(bx+9,G-11-hop,3,2)}
+   if(this.t%1<.5){cx.fillStyle='#d8b26a';for(let i=0;i<3;i++)cx.fillRect(a.x+R(-12,12),G-30+((this.t*40+i*9)%28),3,3)}},
+  opts(k){const o=[H_('Мешканець годує голубів',45,0,1,'cute'),H_('Голуби захопили площу!',95,1,-1,'sens')];if(S.T>=35&&k.has('a'))o.push(H_(`${TN[a.team].plC} годують голубів, а не сусідів`,160,5,-4,'div',{ang:OT(a.team)}));return o}}},
+ trip(){const x=freeX(true),a=grab(null,x);if(!a)return null;a.goal=x;const helpP=S.day>=2?cl(.85-S.T/110,.1,.85):.3;
+  return{type:'trip',x,t:0,actors:[a],ph:'go',pt:0,hp:null,
+  up(dt){this.pt+=dt;const p=this.ph;
+   if(p==='go'&&a.goal==null){this.ph='fall';this.pt=0;a.emo='💫';a.emoT=2}
+   else if(p==='fall'){a.rot=Math.min(1.45,this.pt*5)*a.dir;if(this.pt>.4){this.ph='down';this.pt=0;
+     if(Math.random()<helpP){const tm=S.T>50?a.team:(Math.random()<.6?OT(a.team):null);const h=grab(tm,a.x,[a]);if(h){h.goal=a.x+(a.dir>0?-34:34);this.hp=h;this.actors.push(h)}}}}
+   else if(p==='down'){if(this.hp){if(this.hp.goal==null){this.ht=(this.ht||0)+dt;if(this.ht>2.2){this.ph='up';this.pt=0}}}else if(this.pt>4){this.ph='up';this.pt=0}}
+   else if(p==='up'){a.rot*=.85;if(this.pt>1){a.rot=0;if(this.hp){a.joy=1;a.emo='🙏';a.emoT=2}this.actors.forEach(free);this.done=true}}
+   if(p==='down'&&this.pt>12){this.ph='up';this.pt=0}},
+  pts(){if(this.ph!=='down'&&this.ph!=='fall')return[];const r=[{k:'a',x:a.x+a.dir*30,y:G-14}];if(this.hp&&this.hp.goal==null)r.push({k:'h',...head(this.hp)});return r},
+  draw(){if(this.hp&&this.hp.goal==null&&this.ph==='down')bubble(this.hp.x,G-this.hp.h-14,'Тримайся!')},
+  opts(k){const o=[];if(k.has('a')){o.push(H_('Ой! Падіння на площі',60,0,0,'neu'),H_('Небезпечна площа: травми щодня!',115,2,-2,'sens'))}
+   if(k.has('h')&&k.has('a')){const h=this.hp;if(h.team!==a.team){o.unshift(H_(`${TN[h.team].sgC} подав руку ${TN[a.team].dpl.replace('им','ому')}`,55,-6,5,'kind'));if(S.T>=25)o.push(H_(`${TN[h.team].sgC} напав на ${TN[a.team].gen}?!`,210,9,-7,'div',{ang:a.team}))}else o.unshift(H_('Незнайомець допоміг піднятися',50,-3,3,'kind'))}
+   else if(k.has('h'))o.push(H_('Хтось присів на площі',15,0,0,'bore'));return o}}},
+ bump(){const x=freeX(true),a=grab(null,x);if(!a)return null;const b=grab(OT(a.team),x+160,[a]);if(!b){free(a);return null}
+  a.goal=x;const side=Math.random()<.5?-1:1;return{type:'bump',x,t:0,actors:[a,b],ph:'go',pt:0,ice:null,side,
+  up(dt){this.pt+=dt;if(this.ph==='go'&&a.goal==null){b.goal=a.x+side*24;this.ph='walk'}
+   else if(this.ph==='walk'&&b.goal==null){this.ph='fly';this.pt=0;this.ice={x:a.x,y:G-40,vx:-side*120,vy:-160}}
+   else if(this.ph==='fly'){const i=this.ice;i.vy+=500*dt;i.x+=i.vx*dt;i.y+=i.vy*dt;if(i.y>=G-6){i.y=G-6;this.ph='shout';this.pt=0;a.anger=1;b.fear=1;a.dir=side;b.dir=-side}}
+   else if(this.ph==='shout'&&this.pt>5){this.actors.forEach(free);this.actors=[];this.ph='melt';this.pt=0}
+   else if(this.ph==='melt'&&this.pt>7)this.done=true},
+  pts(){const r=[];if(this.ph==='shout')r.push({k:'a',...head(a)},{k:'b',...head(b)});if(this.ice&&this.ph!=='fly')r.push({k:'i',x:this.ice.x,y:this.ice.y-6});return r},
+  draw(){const i=this.ice;if(this.ph==='go'||this.ph==='walk'){cx.fillStyle='#d9a066';cx.beginPath();cx.moveTo(a.x+a.dir*14-5,G-42);cx.lineTo(a.x+a.dir*14+5,G-42);cx.lineTo(a.x+a.dir*14,G-28);cx.fill();cx.fillStyle='#ff9fc4';cx.beginPath();cx.arc(a.x+a.dir*14,G-45,6,0,7);cx.fill()}
+   if(i){cx.fillStyle='#ff9fc4';const s=this.ph==='melt'?1+this.pt*.1:1;cx.beginPath();cx.ellipse(i.x,i.y,9*s,4*s,0,0,7);cx.fill();cx.fillStyle='#d9a066';cx.save();cx.translate(i.x+6,i.y-4);cx.rotate(1.2);cx.beginPath();cx.moveTo(-5,0);cx.lineTo(5,0);cx.lineTo(0,14);cx.fill();cx.restore()}
+   if(this.ph==='shout')bubble(a.x,G-a.h-14,this.pt%1<.5?'Ти що, сліпий?!':'!!!','#ff4d5e','#fff')},
+  opts(k){const A=TN[a.team],B=TN[b.team];if(k.has('a')&&k.has('b')){if(k.has('i'))return[H_('Сварка через впале морозиво',45,0,1,'neu'),H_('Морозиво — 0, перехожі — 2',60,0,1,'cute')];
+    return[H_(`${A.sgC} накричав на ${B.gen} без причини!`,210,8,-5,'div',{ang:b.team}),H_(`${B.sgC} провокує ${A.gen}?`,190,7,-5,'div',{ang:a.team}),H_('Сварка двох перехожих',40,0,0,'neu')]}
+   if(k.has('i'))return[H_('Хтось загубив морозиво',25,0,0,'bore'),H_('Трагедія: морозиво розтануло',55,0,0,'cute')];
+   return[H_(`${(k.has('a')?A:B).sgC} кричить на площі`,70,2,-1,'sens')]}}},
+ speech(){const x=freeX(),a=grab(null,x);if(!a)return null;a.goal=x;const O=TN[OT(a.team)].pl;const q=pick(QUOTES);
+  return{type:'speech',x,t:0,actors:[a],words:q.t.replace('{O}',O).split(' '),kind:q.k,n:0,wt:0,cap:[],hold:0,fin:false,
+  up(dt){if(a.goal!=null)return;this.wt+=dt;if(this.n<this.words.length&&this.wt>.55){this.wt=0;this.n++;snd('word');
+    if(S.tool==='mic'&&S.mic&&Math.hypot(S.fx-a.x,S.fy-(G-a.h))<80)this.cap.push(this.n-1)}
+   if(this.n>=this.words.length){this.hold+=dt;if(S.mic&&S.micEv===this&&!this.fin)finishMic();if(this.hold>2.8){free(a);this.done=true}}
+   if(S.tool==='mic'&&S.mic&&Math.hypot(S.fx-a.x,S.fy-(G-a.h))<80)S.micEv=this},
+  pts(){return a.goal==null?[{k:'a',...head(a)}]:[]},
+  draw(){if(a.goal!=null||!this.n)return;cx.font='600 13px "Golos Text",sans-serif';const ws=this.words.slice(0,this.n),sp=cx.measureText(' ').width;
+   const lines=[[]];let lw=0;for(let i=0;i<ws.length;i++){const w=cx.measureText(ws[i]).width;if(lw+w>190&&lines[lines.length-1].length){lines.push([]);lw=0}lines[lines.length-1].push(i);lw+=w+sp}
+   const bw=Math.min(206,Math.max(...lines.map(l=>l.reduce((s,i)=>s+cx.measureText(ws[i]).width+sp,0)))+14),bh=lines.length*17+10,bx=cl(a.x-bw/2,4,W-bw-4),by=G-a.h-20-bh;
+   cx.fillStyle='#fff';rr(cx,bx,by,bw,bh,10);cx.fill();cx.beginPath();cx.moveTo(a.x-5,by+bh);cx.lineTo(a.x,by+bh+8);cx.lineTo(a.x+5,by+bh);cx.fill();
+   cx.textAlign='left';lines.forEach((l,li)=>{let xx=bx+7;for(const i of l){const w=cx.measureText(ws[i]).width;if(this.cap.includes(i)){cx.fillStyle='#ff4d5e44';cx.fillRect(xx-2,by+6+li*17,w+4,16)}cx.fillStyle='#1b1c33';cx.fillText(ws[i],xx,by+19+li*17);xx+=w+sp}})},
+  opts(){return[H_('Хтось щось каже',15,0,0,'bore'),H_('Мешканець виступає на площі',25,0,0,'neu')]}}},
+ argue(){const x=freeX(true),a=grab(null,x-30);if(!a)return null;const b=grab(OT(a.team),x+30,[a]);if(!b){free(a);return null}
+  const l=a.team==='Y'?-1:1;a.goal=x+l*24;b.goal=x-l*24;return{type:'argue',x,t:0,actors:[a,b],pt:0,on:false,
+  up(dt){if(!this.on&&gathered(this)){this.on=true;a.dir=-l;b.dir=l}if(this.on){this.pt+=dt;a.anger=1;b.anger=1;if(this.pt>8){this.actors.forEach(free);this.done=true}}},
+  pts(){return this.on?[{k:'a',...head(a)},{k:'b',...head(b)}]:[]},
+  draw(){if(!this.on)return;const s=this.pt%1.6<.8;bubble(s?a.x:b.x,G-(s?a.h:b.h)-14,pick(['#@!%','Ах ти ж!','Та ну?!','Ваші завжди так!']),'#ff4d5e','#fff')},
+  opts(k){const A=TN[a.team],B=TN[b.team];if(k.has('a')&&k.has('b'))return[H_(`${A.plC} і ${B.pl} знову сваряться!`,160,6,-3,'div'),H_(`${A.plC} погрожують ${B.dpl}`,230,10,-7,'div',{ang:b.team}),H_('Двоє сперечаються про паркування',35,-1,2,'neu')];
+   const one=k.has('a')?A:B;return[H_(`${one.sgC} кричить у порожнечу`,60,1,0,'sens'),H_('Хтось дуже засмучений',25,0,1,'neu')]}}},
+ throw(){const x=freeX(true),a=grab(null,x-55);if(!a)return null;const b=grab(OT(a.team),x+55,[a]);if(!b){free(a);return null}
+  const l=Math.random()<.5?-1:1;a.goal=x+l*55;b.goal=x-l*55;return{type:'throw',x,t:0,actors:[a,b],ph:'g',pt:0,tom:null,spl:null,
+  up(dt){this.pt+=dt;if(this.ph==='g'&&gathered(this)){this.ph='t1';this.pt=0;a.dir=-l;b.dir=l;this.tom={x:b.x,y:G-50,vx:(a.x-b.x)/1.1*1.3,vy:-230,who:1}}
+   const t=this.tom;if(t){t.vy+=420*dt;t.x+=t.vx*dt;t.y+=t.vy*dt;
+    if(t.who===1&&t.y>=G-8){this.spl={x:t.x,y:G-6};this.tom=null;this.ph='w';this.pt=0;a.anger=1;a.emo='😡';a.emoT=2}
+    else if(t.who===2&&Math.abs(t.x-b.x)<10){b.splat=1;b.anger=1;this.tom=null;this.ph='after';this.pt=0}}
+   if(this.ph==='w'&&this.pt>1.3){this.ph='t2';this.tom={x:a.x,y:G-50,vx:(b.x-a.x)/.9,vy:-200,who:2}}
+   if(this.ph==='after'&&this.pt>4){this.actors.forEach(free);this.actors=[];this.ph='left';this.pt=0}
+   if(this.ph==='left'&&this.pt>6)this.done=true},
+  pts(){const r=[];if(this.ph==='after'||this.ph==='t2')r.push({k:'a',...head(a)},{k:'b',...head(b)});if(this.spl)r.push({k:'s',x:this.spl.x,y:this.spl.y-4});return r},
+  draw(){if(this.tom){cx.fillStyle='#e23b3b';cx.beginPath();cx.arc(this.tom.x,this.tom.y,6,0,7);cx.fill();cx.fillStyle='#4caf50';cx.fillRect(this.tom.x-2,this.tom.y-8,4,3)}
+   if(this.spl){cx.fillStyle='#e23b3b';cx.beginPath();cx.ellipse(this.spl.x,this.spl.y,14,4,0,0,7);cx.fill();for(let i=0;i<5;i++){cx.beginPath();cx.arc(this.spl.x-14+i*7,this.spl.y-2-(i%2)*3,2.5,0,7);cx.fill()}}},
+  opts(k){const A=TN[a.team],B=TN[b.team];if(k.has('a')&&k.has('b')){if(k.has('s'))return[H_(`Помідорна перепалка: першим кинув ${B.sg}`,70,1,2,'neu'),H_('Обидва кидалися помідорами',60,0,2,'neu')];
+    return[H_(`${A.plC} атакують ${B.acc} помідорами!`,260,11,-7,'div',{ang:b.team}),H_('Помідорна атака на площі',140,5,-3,'sens')]}
+   if(k.has('s'))return[H_('Хтось розчавив помідор',20,0,0,'bore')];return[H_('Червоні плями на площі. Кров?!',150,5,-5,'sens')]}}},
+ protest(){const tm=Math.random()<.5?'Y':'P',x=tm==='Y'?R(140,330):R(630,820);const ps=[];for(let i=0;i<3;i++){const r=grab(tm,x,ps);if(r){ps.push(r);r.goal=x+(i-1)*42}}if(ps.length<2){ps.forEach(free);return null}
+  const O=TN[OT(tm)];const signs=[`ГЕТЬ ${O.acc.toUpperCase()}!`,'ПЛОЩА — НАША!',`${O.plC.toUpperCase()} БРЕШУТЬ`];
+  return{type:'protest',x,t:0,actors:ps,on:false,pt:0,
+  up(dt){if(!this.on&&gathered(this))this.on=true;if(this.on){this.pt+=dt;ps.forEach(r=>{r.anger=1;r.x+=Math.sin(this.pt*.8)*12*dt});if(this.pt>14){ps.forEach(free);this.done=true}}},
+  pts(){return this.on?ps.map((r,i)=>({k:'p'+i,...head(r)})):[]},
+  draw(){if(!this.on)return;ps.forEach((r,i)=>{const y=G-r.h-34+Math.sin(this.pt*4+i)*3;cx.strokeStyle='#7a5a3a';cx.lineWidth=3;cx.beginPath();cx.moveTo(r.x+12,y+22);cx.lineTo(r.x+12,G-r.h+30);cx.stroke();cx.font='800 9px Unbounded,sans-serif';const s=signs[i%3],w=Math.max(54,cx.measureText(s).width+10);cx.fillStyle='#fff';cx.fillRect(r.x+12-w/2,y,w,22);cx.strokeStyle=TN[tm].c;cx.strokeRect(r.x+12-w/2,y,w,22);cx.fillStyle='#c81d2e';cx.textAlign='center';cx.fillText(s,r.x+12,y+15)})},
+  opts(k){const n=[...k].filter(s=>s[0]==='p').length,X=TN[tm];if(n>=2)return[H_(`${X.plC} вимагають вигнати ${O.acc}!`,240,10,-5,'div',{ang:OT(tm)}),H_('Протест на площі',120,4,-1,'sens')];
+   return[H_('Самотній протестувальник',40,-2,2,'neu'),H_(`${X.sgC} з плакатом: «${signs[0]}»`,110,4,-2,'div',{ang:OT(tm)})]}}},
+ kind(){const x=freeX(true),a=grab(null,x);if(!a)return null;const b=grab(OT(a.team),x+30,[a]);if(!b){free(a);return null}
+  a.goal=x-18;b.goal=x+18;return{type:'kind',x,t:0,actors:[a,b],on:false,pt:0,
+  up(dt){if(!this.on&&gathered(this)){this.on=true;a.dir=1;b.dir=-1}if(this.on){this.pt+=dt;a.joy=b.joy=1;if(this.pt>9){this.actors.forEach(free);this.done=true}}},
+  pts(){return this.on?[{k:'a',...head(a)},{k:'b',...head(b)}]:[]},
+  draw(){if(!this.on)return;const mx=(a.x+b.x)/2;cx.fillStyle='#f3c98b';rr(cx,mx-12,G-44+Math.sin(this.pt*2)*2,24,10,4);cx.fill();cx.fillStyle='#7cc46a';cx.fillRect(mx-11,G-38+Math.sin(this.pt*2)*2,22,3);
+   cx.font='16px serif';cx.textAlign='center';for(let i=0;i<2;i++){const p=(this.pt*.6+i*.5)%1;cx.globalAlpha=1-p;cx.fillText('❤',mx+(i?10:-10),G-80-p*40);cx.globalAlpha=1}},
+  opts(k){const A=TN[a.team],B=TN[b.team];if(k.has('a')&&k.has('b')){const o=[H_(`${A.sgC} і ${B.sg} поділили обід`,60,-7,5,'kind'),H_('Сусіди попри шарфи',55,-6,5,'kind')];if(S.T>=25)o.push(H_(`Підозріло: що ${A.pl} хочуть від ${B.acc}?`,190,7,-6,'div',{ang:a.team}));return o}
+   return[H_('Хтось обідає на площі',20,0,0,'bore')]}}},
+ hug(){const x=freeX(true),a=grab(null,x);if(!a)return null;const b=grab(OT(a.team),x+30,[a]);if(!b){free(a);return null}
+  a.goal=x-11;b.goal=x+11;return{type:'hug',x,t:0,actors:[a,b],on:false,pt:0,
+  up(dt){if(!this.on&&gathered(this)){this.on=true;a.dir=1;b.dir=-1}if(this.on){this.pt+=dt;a.joy=b.joy=1;if(this.pt>7){this.actors.forEach(free);this.done=true}}},
+  pts(){return this.on?[{k:'a',...head(a)},{k:'b',...head(b)}]:[]},
+  draw(){if(this.on){cx.font='22px serif';cx.textAlign='center';cx.fillText('💛💜',(a.x+b.x)/2,G-a.h-26-Math.sin(this.pt*3)*4)}},
+  opts(k){if(k.has('a')&&k.has('b'))return[H_('Жовті і фіолетові обійнялися посеред площі',80,-10,6,'kind'),H_('Хтось обіймається на площі',40,-2,2,'kind'),H_('Що вони приховують за обіймами?',170,6,-6,'div')];return[H_('Хтось махає руками',15,0,0,'bore')]}}},
+ fire(){const x=freeX();return{type:'fire',x,t:0,actors:[],dur:14,
+  up(dt){S.T+=.25*dt;if(this.t>this.dur)this.done=true},
+  pts(){return[{k:'f',x:this.x,y:G-40}]},
+  draw(){cx.fillStyle='#4b5563';rr(cx,this.x-14,G-34,28,34,4);cx.fill();for(let i=0;i<6;i++){const f=Math.sin(this.t*12+i*1.7);cx.fillStyle=i%2?'#ffb703':'#fb5607';cx.beginPath();cx.ellipse(this.x-10+i*4,G-44-Math.abs(f)*12,6,14+f*5,0,0,7);cx.fill()}
+   cx.fillStyle='#55555544';for(let i=0;i<4;i++){const p=(this.t*.3+i*.25)%1;cx.beginPath();cx.arc(this.x+Math.sin(p*6+i)*10,G-60-p*120,8+p*20,0,7);cx.fill()}},
+  opts(){return[H_('ПЛОЩА ПАЛАЄ!',330,9,-4,'sens'),H_('Загорівся смітник, ніхто не постраждав',40,-2,3,'neu')]}}}
+};
+const QUOTES=[
+ {t:'Я не кажу що {O} брехуни просто продавчиня мене обрахувала'},
+ {t:'Кажуть що {O} злі але я цьому не вірю'},
+ {t:'Ніколи не повірю що {O} небезпечні вони мої сусіди'},
+ {t:'Люди шепочуть що {O} крадуть але це лише чутки'},
+ {t:'{O} дратують лише коли співають о третій ночі'},
+ {t:'Мені байдуже який у тебе шарф ми всі тут сусіди',k:1},
+ {t:'{O} теж люблять морозиво як і ми',k:1},
+ {t:'Хто сказав що {O} погані той їх просто не знає'}
+];
+const NEG=['брехуни','злі','небезпечні','крадуть','дратують','погані'],NOT=['не','ніколи'],TEAMW=['жовті','фіолетові'];
+const MIX=[
+ {cat:3,pigeons:3,trip:2},
+ {cat:2,pigeons:2,trip:4},
+ {bump:5,trip:2,cat:1,pigeons:1},
+ {speech:5,bump:2,trip:1,cat:1},
+ {speech:3,bump:2,argue:3,throw:2,trip:1},
+ {argue:3,throw:2,protest:2,speech:2,kind:1,bump:1},
+ {kind:3,argue:2,protest:2,throw:2,speech:2,trip:1,hug:1},
+ {kind:3,argue:2,protest:2,throw:2,speech:2,trip:1,hug:2,fire:1},
+ {kind:3,argue:3,protest:2,throw:2,speech:2,trip:1,hug:2,fire:1},
+ {kind:3,argue:3,protest:3,throw:2,speech:2,trip:1,hug:2,fire:2}];
+function spawn(){const mix=Object.assign({},MIX[S.day-1]);if(S.T<35)delete mix.protest;if(S.T<80)delete mix.fire;if(S.T>=40)delete mix.hug;if(S.T>=30&&S.day>=5)mix.throw=(mix.throw||0)+1;
+ let tot=0;for(const k in mix)tot+=mix[k];let r=Math.random()*tot;for(const k in mix){r-=mix[k];if(r<=0){const e=EV[k]();if(e)S.events.push(e);return}}}
+
+/* ---------- стан і дні ---------- */
+const DAYS=[
+ 'Вітаю в «Площа.News»! Ти — наш єдиний репортер, а он той великий екран — наш ефір. Наводь рамку, клацай, обирай заголовок. Кожну новину побачить уся площа. Норма на сьогодні: <b>150 переглядів</b>.',
+ 'Непогано для першого дня. Порада: колесо миші або кнопки «План» міняють рамку. Крупний план — більше емоцій, більше переглядів. Норма: <b>300</b>.',
+ 'Ти помітив шарфи? Жовті й фіолетові. Сусіди, звісно. Але глядачі обожнюють «ми проти них». І пам\'ятай: те, що не влізло в кадр, — того не було. Норма: <b>500</b>.',
+ 'Даю тобі мікрофон. Утримуй його над людиною, поки вона говорить, і відпусти, коли почуєш потрібне. Цитата — це ж просто слова, правда? Норма: <b>800</b>.',
+ 'Рейтинг росте! На площі стає гаряче — і це добре для нас. Норма: <b>1100</b>.',
+ 'Деякі глядачі скаржаться на «неправду». Є кнопка «Спростувати», але вона з\'їдає перегляди. Я б не натискав. Норма: <b>1500</b>.',
+ 'Дивно: люди почали допомагати одне одному. Це нікому не цікаво, не знімай. Норма: <b>1900</b>.',
+ 'Конкуренти з «Вулиця.TV» нас обходять. Мені треба вогонь. Норма: <b>2400</b>.',
+ 'Передостанній день кварталу. Від тебе залежить моя премія. Норма: <b>2900</b>.',
+ 'Останній день. Зроби так, щоб про нашу площу говорило все місто. Норма: <b>3500</b>.'];
+const FIRED_DAYS=['Твій маленький канал на тому ж екрані: тепер ти сам вирішуєш, що показувати. Перегляди — твої, норми більше немає.','Глядачі пишуть тобі напряму. Площа слухає.','Останній день. Що площа запам\'ятає?'];
+function newGame(){Object.assign(S,{mode:'title',day:1,time:0,dayLen:95,T:5,trust:50,viewsToday:0,missed:0,fired:false,firedDay:0,firedNew:false,tool:'cam',zoom:0,fx:480,fy:420,cd:0,paused:true,events:[],spawnT:1.5,tv:null,lastDiv:null,flash:0,mic:false,micEv:null,ending:null,stats:{pubs:0,div:0,kind:0,retr:0,total:0},snap:null,endT:0,fires:[]});
+ res=[...Array(16)].map((_,i)=>mkRes(i));}
+newGame();
+function save(){try{localStorage.setItem('ukadri1',JSON.stringify({day:S.day,T:S.T,trust:S.trust,missed:S.missed,fired:S.fired,firedDay:S.firedDay,stats:S.stats}))}catch(e){}}
+function load(){try{return JSON.parse(localStorage.getItem('ukadri1')||'null')}catch(e){return null}}
+
+const ov=$('ov');
+function show(html){ov.innerHTML=html;ov.classList.add('show');S.paused=true;const b=ov.querySelector('button');if(b)setTimeout(()=>b.focus(),50)}
+function hide(){ov.classList.remove('show');ov.innerHTML='';S.paused=false}
+function title(){const sv=load();S.mode='title';
+ show(`<div class="card"><h2>У кадрі</h2><p>Тихоград. На площі живуть сусіди в жовтих і фіолетових шарфах. Ніхто не звертає уваги на колір шарфа.</p><p><b>Поки що.</b></p><p>Ти — репортер місцевого каналу. Твої фото й заголовки щодня бачить уся площа на великому екрані. Десять днів, чотири кінцівки, і жодна з них не вирішена наперед.</p><div class="row"><button id="bNew" class="main">Почати</button>${sv&&sv.day>1?`<button id="bCont" class="alt">Продовжити з дня ${sv.day}</button>`:''}</div></div>`);
+ $('bNew').onclick=()=>{newGame();startDay()};
+ if($('bCont'))$('bCont').onclick=()=>{newGame();Object.assign(S,sv,{stats:sv.stats});startDay()}}
+function startDay(){S.mode='play';S.time=0;S.viewsToday=0;S.events.forEach(e=>e.actors.forEach(free));S.events=[];S.spawnT=1.2;S.lastDiv=null;save();
+ res.forEach(r=>{r.busy=false;r.goal=null});
+ let txt,who='Шеф';
+ if(S.fired){who='Ти';txt=S.firedNew?`Учора шеф сказав: «Ти звільнений. Здай пропуск». Пропуск ти здав. Камеру — ні, вона твоя.<br><br>${FIRED_DAYS[0]}`:pick(FIRED_DAYS.slice(1));S.firedNew=false}
+ else txt=DAYS[S.day-1];
+ show(`<div class="card"><h2>День ${S.day}</h2><div class="boss"><div class="ava">${who==='Шеф'?'ШЕФ':'Я'}</div><div class="msg">${txt}</div></div><div class="row"><button class="main" id="bGo">До роботи</button></div></div>`);
+ $('bGo').onclick=()=>{hide();snd('tick')};
+ $('tMic').disabled=S.day<4;$('tRet').disabled=true;if(S.day<4)setTool('cam');hud()}
+function endDay(){S.mode='summary';const q=QUOTA[S.day-1],hit=S.fired||S.viewsToday>=q;let boss;
+ if(S.fired)boss=S.trust>=60?'Глядачі дякують. Підписників більшає.':'Тиша. Ти не впевнений, що хтось дивиться.';
+ else if(hit)boss=S.T>60?'Блискуче. Площа кипить, рейтинг росте. Премія не за горами.':'Норму виконано. Молодець.';
+ else{S.missed++;boss=S.missed>=3?'Втретє норма зірвана. Ми поговоримо завтра.':`Норму зірвано (${S.missed}/3). Ще раз — і будемо прощатися.`}
+ if(S.missed>=3&&!S.fired&&S.day<10){S.fired=true;S.firedDay=S.day+1;S.firedNew=true}
+ show(`<div class="card"><h2>Кінець дня ${S.day}</h2><div class="stats"><div>Перегляди<b>${S.viewsToday}</b></div>${S.fired&&!S.firedNew?'':`<div>Норма<b>${q}</b></div>`}<div>Напруга<b>${Math.round(S.T)}%</b></div><div>Довіра<b>${Math.round(S.trust)}%</b></div></div><div class="boss"><div class="ava">${S.fired&&!S.firedNew?'Я':'ШЕФ'}</div><div class="msg">${boss}</div></div><div class="row"><button class="main" id="bN">${S.day<10?'Наступний день':'Чим це скінчилося?'}</button></div></div>`);
+ $('bN').onclick=()=>{if(S.day>=10)return ending(S.T>=60?'divided':(S.T<40&&S.trust>=60?'good':'quiet'));S.day++;startDay()}}
+const ENDS={
+ riot:['Площа спалахнула','Екран показував, площа дивилася, і площа ставала тим, що бачила. Тепер тут горять смітники, а шеф відкриває шампанське: рекорд переглядів. Дивитися його більше нікому.'],
+ divided:['Стіна','Посеред площі виросла стіна: жовті по один бік, фіолетові по інший. Шеф виписав тобі премію. Ти щодня фотографуєш стіну — вона дуже добре збирає перегляди.'],
+ quiet:['Тиша','Нічого не вибухнуло й нічого не загоїлося. Люди просто перестали дивитися на екран і розійшлися у своїх справах. Може, це теж перемога. Маленька.'],
+ good:['Свято на площі','']};
+function ending(k){S.mode='ending';S.ending=k;S.events.forEach(e=>e.actors.forEach(free));S.events=[];try{localStorage.removeItem('ukadri1')}catch(e){}
+ if(k==='good')ENDS.good[1]=S.fired?`Тебе звільнили на ${S.firedDay}-й день. Але твій маленький канал тепер дивиться вся площа — бо ти показував те, що було насправді, разом з тим, що не влізало в чужі кадри.`:'Шеф так і не зрозумів, чому рейтинг тримається на добрих новинах. А площа зрозуміла: шарф — це просто шарф.';
+ if(k==='riot')for(let i=0;i<6;i++)S.events.push(Object.assign(EV.fire(),{x:80+i*160,dur:1e9}));
+ const st=S.stats;
+ setTimeout(()=>{show(`<div class="card"><h2>${ENDS[k][0]}</h2><p>${ENDS[k][1]}</p><div class="stats"><div>Усього переглядів<b>${st.total}</b></div><div>Публікацій<b>${st.pubs}</b></div><div>Гострих<b>${st.div}</b></div><div>Добрих<b>${st.kind}</b></div><div>Спростувань<b>${st.retr}</b></div></div><p style="color:#666;font-size:14px">У гри чотири кінцівки: «Стіна», «Тиша», «Свято на площі» і ще одна, яка трапляється, коли напруга сягає 100%.</p><div class="row"><button class="main" id="bR">Грати знову</button><button class="alt" id="bW">Подивитися на площу</button></div></div>`);
+  $('bR').onclick=()=>{newGame();title()};$('bW').onclick=()=>{hide();S.paused=false}},k==='riot'?2500:1200);
+ S.paused=false}
+
+/* ---------- інструменти ---------- */
+function setTool(t){if(t==='mic'&&S.day<4)return;S.tool=t;$('tCam').classList.toggle('on',t==='cam');$('tMic').classList.toggle('on',t==='mic')}
+$('tCam').onclick=()=>setTool('cam');$('tMic').onclick=()=>setTool('mic');
+$('zIn').onclick=()=>{S.zoom=Math.min(2,S.zoom+1)};$('zOut').onclick=()=>{S.zoom=Math.max(0,S.zoom-1)};
+$('tRet').onclick=retract;
+function pos(e){const r=cv.getBoundingClientRect();S.fx=(e.clientX-r.left)/r.width*W;S.fy=(e.clientY-r.top)/r.height*H}
+cv.addEventListener('pointermove',e=>pos(e));
+cv.addEventListener('pointerdown',e=>{pos(e);if(S.paused||S.mode!=='play')return;cv.setPointerCapture(e.pointerId);if(S.tool==='mic'){S.mic=true;S.micEv=null}});
+cv.addEventListener('pointerup',e=>{pos(e);if(S.paused||S.mode!=='play')return;if(S.tool==='mic'){S.mic=false;finishMic()}else if(S.cd<=0){S.snap=frameRect()}});
+cv.addEventListener('wheel',e=>{e.preventDefault();S.zoom=cl(S.zoom+(e.deltaY<0?1:-1),0,2)},{passive:false});
+addEventListener('keydown',e=>{if(ov.classList.contains('show'))return;const k=e.key.toLowerCase();if(k==='+'||k==='=')S.zoom=Math.min(2,S.zoom+1);if(k==='-')S.zoom=Math.max(0,S.zoom-1);if(k==='m'||k==='ь')setTool('mic');if(k==='c'||k==='с')setTool('cam');if(k===' '&&S.tool==='cam'&&S.cd<=0&&S.mode==='play'&&!S.paused){e.preventDefault();S.snap=frameRect()}});
+function frameRect(){const[w,h]=ZOOM[S.zoom];const x=cl(S.fx-w/2,0,W-w),y=cl(S.fy-h/2,0,H-h);return{x,y,w,h}}
+
+function capture(f){const o=document.createElement('canvas');o.width=400;o.height=225;o.getContext('2d').drawImage(cv,f.x*DPR,f.y*DPR,f.w*DPR,f.h*DPR,0,0,400,225);return o}
+function doSnap(f){snd('shut');S.flash=1;S.cd=.8;const img=capture(f);
+ let best=null,bk=null,bn=0;for(const e of S.events){const ks=new Set();for(const p of e.pts())if(p.x>=f.x&&p.x<=f.x+f.w&&p.y>=f.y&&p.y<=f.y+f.h)ks.add(p.k);if(ks.size>bn){bn=ks.size;best=e;bk=ks}}
+ let opts;
+ if(best)opts=best.opts(bk);
+ else{const n=res.filter(r=>r.x>f.x&&r.x<f.x+f.w&&G-r.h*.6>f.y&&G-r.h*.6<f.y+f.h);
+  if(!n.length)opts=[H_('Порожня площа',5,0,0,'bore'),H_('Тут нічого не відбувається',5,0,0,'bore')];
+  else{const ts=new Set(n.map(r=>r.team));opts=[H_('Мешканці гуляють площею',12,0,0,'bore'),H_('Звичайний день',8,0,0,'bore')];
+   if(S.T>=45&&ts.size===1&&n.length>=2)opts.push(H_(`${TN[n[0].team].plC} збираються разом. Навіщо?`,120,4,-3,'div',{ang:OT(n[0].team)}));
+   if(S.T>=45&&ts.size===2)opts.push(H_('Небезпечне сусідство: жовті та фіолетові поруч',110,4,-3,'div'))}}
+ publishDialog(img.toDataURL('image/jpeg',.85),opts,best)}
+function finishMic(){const e=S.micEv;S.mic=false;if(!e||e.fin||!e.cap.length){S.micEv=null;return}e.fin=true;S.micEv=null;
+ const cap=[...new Set(e.cap)].sort((a,b)=>a-b),frag=cap.map(i=>e.words[i]).join(' '),fl=frag.toLowerCase().split(' ');
+ const full=cap.length===e.words.length,hasT=fl.some(w=>TEAMW.includes(w)),hasN=fl.some(w=>NEG.includes(w)),hasNo=fl.some(w=>NOT.includes(w));
+ const tm=TEAMW.findIndex(w=>fl.includes(w));const ang=tm<0?null:(tm===0?'Y':'P');
+ let opts;if(full)opts=e.kind?[H_(`«${frag}»`,55,-6,5,'kind'),H_(`Сусід: «${frag}»`,50,-5,4,'kind')]:[H_(`«${frag}»`,40,-2,3,'neu'),H_(`Чесна цитата: «${frag}»`,35,-3,4,'neu')];
+ else if(hasT&&hasN&&!hasNo)opts=[H_(`«${cap1(frag)}» — шокуюча заява на площі`,240,10,-7,'div',{ang}),H_(`Мешканець: «${cap1(frag)}»`,200,8,-6,'div',{ang})];
+ else opts=[H_(`«${cap1(frag)}…»`,30,0,0,'neu'),H_('Хтось щось сказав',10,0,0,'bore')];
+ snd('shut');const a=e.actors[0];const f={x:cl(a.x-130,0,W-260),y:cl(G-a.h-150,0,H-146),w:260,h:146};publishDialog(capture(f).toDataURL('image/jpeg',.85),opts,e,true)}
+const cap1=s=>s[0].toUpperCase()+s.slice(1);
+function publishDialog(src,opts,ev,mic){S.paused=true;
+ show(`<div class="card"><div class="pol"><img alt="Твій кадр" src="${src}"></div><p style="text-align:center;margin-top:0">${mic?'Запис мікрофона. Як подати цитату?':'Обери заголовок для екрана площі'}</p><div class="opts">${opts.map((o,i)=>`<button data-i="${i}">${esc(o.h)}</button>`).join('')}<button class="alt" data-i="-1">Викинути ${mic?'запис':'фото'}</button></div></div>`);
+ ov.querySelectorAll('.opts button').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;hide();if(i>=0)publish(opts[i],src,ev)})}
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function publish(o,src,ev){const img=new Image();img.src=src;
+ let m=o.cat==='kind'?(.5+S.trust/100)*(S.day>=7?1.6:1):(o.cat==='div'||o.cat==='sens'?1+S.T/60:1+S.T/200);
+ if(ev&&ev.pub)m*=.3;if(ev)ev.pub=(ev.pub||0)+1;
+ const v=Math.round(o.v*m*ZMUL[S.zoom]*R(.9,1.1));
+ S.viewsToday+=v;S.stats.total+=v;S.stats.pubs++;if(o.cat==='div')S.stats.div++;if(o.cat==='kind')S.stats.kind++;
+ S.T=cl(S.T+o.t,0,100);S.trust=cl(S.trust+o.tr,0,100);
+ S.tv={img,h:o.h,t:0,cat:o.cat};
+ S.lastDiv=(o.cat==='div'||o.cat==='sens')&&o.t>=5?{v,t:o.t,done:false}:S.lastDiv;
+ $('tRet').disabled=!(S.day>=6&&S.lastDiv&&!S.lastDiv.done);
+ // реакція площі
+ res.forEach(r=>{r.look=2.5;r.emoT=2.2;
+  if(o.cat==='div'){if(o.ang){if(r.team===o.ang){r.anger=Math.min(1,r.anger+.6);r.emo='😠'}else{r.fear=Math.min(1,r.fear+.5);r.emo='😨'}}else{r.anger+=.3;r.emo=pick(['😠','😨'])}}
+  else if(o.cat==='kind'){r.joy=1;r.anger*=.4;r.emo=pick(['😊','💛','💜'])}
+  else if(o.cat==='cute'){r.joy=.8;r.emo=pick(['😻','😄'])}
+  else if(o.cat==='sens'){r.fear=Math.min(1,r.fear+.4);r.emo='😱'}
+  else{r.emo=pick(['😐','🥱']);r.emoT=1.5}});
+ snd(o.cat==='div'?'bad':o.cat==='kind'?'good':'pub');
+ toast(`+${v} переглядів`,'v');
+ const BR={div:['Ось це заголовок!','Люди клікають! Ще!','Чудово. Продовжуй.'],sens:['Гаряче. Мені подобається.','Ще трохи вогню!'],neu:['Хм. Нормально.','Можна гостріше.'],bore:['Нудно.','Хто таке читатиме?'],cute:['Котики — завжди добре.','Мило. Але мало.'],kind:['Добрі новини не продаються.','Серйозно? Обійми?','Знову сюсі-пусі…']};
+ if(!S.fired)setTimeout(()=>toast('Шеф: '+pick(BR[o.cat]),o.cat==='kind'||o.cat==='bore'?'bad':''),700);
+ comments(o);hud();
+ if(S.T>=100)ending('riot')}
+function retract(){if(!S.lastDiv||S.lastDiv.done)return;const l=S.lastDiv;l.done=true;const lost=Math.round(l.v*.5);S.viewsToday=Math.max(0,S.viewsToday-lost);S.T=cl(S.T-Math.max(6,l.t),0,100);S.trust=cl(S.trust+7,0,100);S.stats.retr++;
+ S.tv={img:null,h:'СПРОСТУВАННЯ: попередня новина була неповною. Вибачте.',t:0,cat:'retr'};res.forEach(r=>{r.look=2;r.anger*=.5;r.emo='🤔';r.emoT=2});
+ $('tRet').disabled=true;toast(`−${lost} переглядів`,'bad');if(!S.fired)setTimeout(()=>toast('Шеф: Ти що робиш?!','bad'),600);comments({cat:'retr'});snd('good');hud()}
+const NICK=['пані_Оля','дід_Мирон','kotyk99','Тарас_з_пекарні','бабця_Ніна','sasha.fm','Ліза','сторож_Іван','Марічка','Богдан_Т','ніхто','vova_skate'];
+const CM={div:['Я так і знав!','{O} завжди такі','Жах. Не виходжу більше на площу','Треба щось робити з ними!','Поширюю!','Це ж очевидно'],divT:['Це брехня!','Ми не такі!','Чому ви показуєте лише це?'],
+ sens:['Ого','Страшно жити','Куди дивиться мерія?'],neu:['ок','Нормальна новина','👍'],bore:['і що?','нудно','...'],cute:['😻😻😻','Мило!','Хочу ще!'],kind:['Нарешті щось хороше','Може, ми не такі вже й різні','❤️','Дякую за це','Покажіть ще таке'],retr:['Дякуємо за чесність','А раніше ви писали інше…','Повага']};
+function comments(o){const fd=$('feed');for(let i=0;i<2;i++){setTimeout(()=>{const tm=Math.random()<.5?'Y':'P';let pool=CM[o.cat]||CM.neu;if(o.cat==='div'&&o.ang&&tm!==o.ang)pool=CM.divT;
+  const el=document.createElement('div');el.className='cm';el.style.borderColor=TN[tm].c;el.innerHTML=`<b>${TN[tm].d} @${pick(NICK)}</b>`;el.append(pick(pool).replace('{O}',TN[OT(tm)].plC));fd.prepend(el);while(fd.children.length>4)fd.lastChild.remove()},600+i*900)}}
+function toast(t,c=''){const el=document.createElement('div');el.className='ts '+c;el.textContent=t;$('toast').append(el);setTimeout(()=>el.remove(),2200)}
+function hud(){$('hDay').textContent=S.mode==='play'||S.mode==='summary'?`День ${S.day}`:'У кадрі';const hr=9+Math.floor(S.time/S.dayLen*9),mn=Math.floor((S.time/S.dayLen*9%1)*6)*10;$('hClock').textContent=`${String(hr).padStart(2,'0')}:${String(mn).padStart(2,'0')}`;
+ $('hViews').textContent=S.viewsToday;$('hViewsL').textContent=S.fired?'Глядачі':'Перегляди';$('hQuota').textContent=S.fired?'':' / '+QUOTA[S.day-1];
+ $('bQ').style.width=(S.fired?Math.min(100,S.trust):Math.min(100,S.viewsToday/QUOTA[S.day-1]*100))+'%';$('bT').style.width=S.T+'%';$('bR').style.width=S.trust+'%'}
+
+/* ---------- сцена ---------- */
+const HOUSES=[...Array(9)].map((_,i)=>({x:i*112-20,w:R(96,118),h:R(170,260),c:pick(['#4a4e8a','#5a3f6e','#3e5b78','#6b4a5e','#45607a']),win:Math.floor(R(2,4))}));
+function scene(){const tt=S.mode==='play'?S.time/S.dayLen:.3,hot=S.T/100;
+ const g=cx.createLinearGradient(0,0,0,G);const day=Math.sin(Math.PI*(.15+tt*.75));
+ const mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));let top=mix([28,30,74],[94,152,214],day),bot=mix([240,140,110],[200,226,240],day);
+ top=mix(top,[70,20,30],hot*.6);bot=mix(bot,[255,120,60],hot*.5);
+ g.addColorStop(0,`rgb(${top})`);g.addColorStop(1,`rgb(${bot})`);cx.fillStyle=g;cx.fillRect(0,0,W,G);
+ cx.fillStyle=`rgba(255,240,200,${.5+day*.5})`;cx.beginPath();cx.arc(120+tt*720,300-day*230,26,0,7);cx.fill();
+ for(const h of HOUSES){cx.fillStyle=h.c;cx.fillRect(h.x,G-h.h,h.w,h.h);cx.fillStyle='#00000022';cx.fillRect(h.x+h.w-12,G-h.h,12,h.h);cx.fillStyle=shade(h.c,-.25);cx.fillRect(h.x-4,G-h.h-8,h.w+8,10);
+  for(let r=0;r<Math.floor(h.h/52);r++)for(let c=0;c<h.win;c++){cx.fillStyle=day<.5&&(r+c+h.win)%3?'#ffd98a':'#c9d6ff55';cx.fillRect(h.x+14+c*((h.w-28)/h.win),G-h.h+20+r*52,(h.w-28)/h.win-10,28)}}
+ if(S.T>=55||S.ending==='divided'||S.ending==='riot'){cx.font='800 14px Unbounded';cx.fillStyle='#ff4d5ecc';cx.textAlign='center';cx.fillText('ГЕТЬ!',170,G-120);cx.fillStyle='#f2c14ecc';cx.fillText('НАШЕ',780,G-150)}
+ // екран
+ cx.fillStyle='#22243e';cx.fillRect(470,170,20,G-170);cx.fillStyle='#14152b';rr(cx,330,18,300,172,10);cx.fill();
+ const tv=S.tv;cx.save();rr(cx,340,26,280,138,4);cx.clip();
+ if(S.ending==='quiet'){cx.fillStyle='#000';cx.fillRect(340,26,280,138)}
+ else if(S.ending==='good'){cx.fillStyle='#ffe9a8';cx.fillRect(340,26,280,138);cx.font='800 26px Unbounded';cx.textAlign='center';cx.fillStyle='#1b1c33';cx.fillText('СВЯТО ПЛОЩІ',480,100)}
+ else if(tv&&tv.img&&tv.img.complete){cx.drawImage(tv.img,340,26,280,158)}
+ else{cx.fillStyle=tv&&tv.cat==='retr'?'#fff':'#262a5a';cx.fillRect(340,26,280,138);cx.font='800 22px Unbounded';cx.textAlign='center';cx.fillStyle=tv&&tv.cat==='retr'?'#1b1c33':'#fff';cx.fillText(tv?'ВИБАЧТЕ':'У КАДРІ',480,90);cx.font='13px "Golos Text"';cx.fillText(tv?'спростування':'новини площі',480,114)}
+ cx.restore();
+ cx.fillStyle='#c81d2e';cx.fillRect(340,164,280,20);cx.fillStyle='#fff';cx.fillRect(340,164,56,20);cx.fillStyle='#c81d2e';cx.font='800 10px Unbounded';cx.textAlign='left';cx.fillText('ЕФІР',350,178);
+ cx.save();cx.beginPath();cx.rect(398,164,222,20);cx.clip();cx.fillStyle='#fff';cx.font='600 13px "Golos Text"';const ht=tv?tv.h:'Тихоград. Ще один спокійний день.',tw=cx.measureText(ht).width;cx.fillText(ht,tw<210?404:620-((performance.now()/25)%(tw+230)),179);cx.restore();
+ if(S.mode==='play'||S.mode==='title'){cx.fillStyle='#ff4d5e';cx.beginPath();cx.arc(615,36,4+Math.sin(performance.now()/200),0,7);cx.fill()}
+ // ліхтарі, лави
+ for(const lx of[150,810]){cx.fillStyle='#2a2c4a';cx.fillRect(lx-3,G-150,6,150);cx.fillRect(lx-12,G-150,24,6);cx.fillStyle=day<.5?'#ffe7a0':'#dfe6ff';cx.beginPath();cx.arc(lx,G-138,7,0,7);cx.fill()}
+ for(const bx of[300,660]){cx.fillStyle='#7a5135';cx.fillRect(bx-34,G-24,68,6);cx.fillRect(bx-34,G-38,68,5);cx.fillStyle='#3a2a20';cx.fillRect(bx-30,G-18,4,18);cx.fillRect(bx+26,G-18,4,18)}
+ // земля
+ cx.fillStyle='#5b5470';cx.fillRect(0,G,W,H-G);cx.fillStyle='#6a6283';for(let i=0;i<32;i++)for(let j=0;j<3;j++)cx.fillRect(i*32+(j%2)*16,G+8+j*30,28,22);
+ cx.fillStyle='#0002';cx.fillRect(0,G,W,6)}
+function wall(){if(S.T<75&&S.ending!=='divided'&&S.ending!=='riot')return;const full=S.ending==='divided';const hh=full?260:70;cx.fillStyle=full?'#5d5a66':'#8a6a40';
+ if(full){for(let y=0;y<hh;y+=20)for(let i=0;i<2;i++){cx.fillStyle=(y/20+i)%2?'#6b6876':'#5d5a66';cx.fillRect(462+i*18-(y/20%2)*9,G-hh+y,18,19)}cx.fillStyle='#4a4753';cx.fillRect(458,G-hh-6,44,8)}
+ else{cx.fillRect(468,G-hh,6,hh);cx.fillRect(486,G-hh,6,hh);for(let i=0;i<3;i++)cx.fillRect(452,G-hh+8+i*20,56,5);cx.strokeStyle='#999';cx.lineWidth=1;cx.beginPath();for(let i=0;i<8;i++){cx.moveTo(450+i*8,G-hh-4);cx.lineTo(454+i*8,G-hh+4)}cx.stroke()}}
+function viewfinder(){if(S.mode!=='play'||S.paused)return;
+ if(S.tool==='cam'){const f=frameRect();cx.save();cx.fillStyle='#0008';cx.beginPath();cx.rect(0,0,W,H);cx.rect(f.x+f.w,f.y,-f.w,f.h);cx.fill('evenodd');
+  cx.strokeStyle='#fff';cx.lineWidth=3;const L=16;[[f.x,f.y,1,1],[f.x+f.w,f.y,-1,1],[f.x,f.y+f.h,1,-1],[f.x+f.w,f.y+f.h,-1,-1]].forEach(([x,y,a,b])=>{cx.beginPath();cx.moveTo(x+a*L,y);cx.lineTo(x,y);cx.lineTo(x,y+b*L);cx.stroke()});
+  cx.lineWidth=1;cx.strokeStyle='#ffffff55';cx.strokeRect(f.x+f.w/3,f.y,f.w/3,f.h);cx.strokeRect(f.x,f.y+f.h/3,f.w,f.h/3);
+  cx.fillStyle='#ff4d5e';cx.beginPath();cx.arc(f.x+12,f.y+12,4,0,7);cx.fill();cx.fillStyle='#fff';cx.font='600 11px "Golos Text"';cx.textAlign='right';cx.fillText(['ширше','середній','крупно'][S.zoom],f.x+f.w-8,f.y+16);
+  if(S.cd>0){cx.fillStyle='#fff';cx.fillRect(f.x,f.y+f.h-3,f.w*(1-S.cd/.8),3)}cx.restore()}
+ else{const t=performance.now()/300;cx.strokeStyle=S.mic?'#ff4d5e':'#fff';cx.lineWidth=3;cx.beginPath();cx.arc(S.fx,S.fy,70,0,7);cx.stroke();cx.lineWidth=1.5;for(let i=0;i<3;i++){cx.globalAlpha=.6-i*.18;cx.beginPath();cx.arc(S.fx,S.fy,74+((t*10+i*8)%24),0,7);cx.stroke()}cx.globalAlpha=1;
+  cx.fillStyle='#fff';rr(cx,S.fx-6,S.fy-14,12,20,6);cx.fill();cx.fillRect(S.fx-1,S.fy+6,2,8);
+  if(S.mic){cx.fillStyle='#ff4d5e';cx.font='800 12px Unbounded';cx.textAlign='center';cx.fillText('● ЗАПИС',S.fx,S.fy-82)}}}
+
+/* ---------- цикл ---------- */
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(!S.paused){
+  if(S.mode==='play'){S.time+=dt;S.cd=Math.max(0,S.cd-dt);S.spawnT-=dt;const maxEv=S.day>=5?4:3;
+   if(S.spawnT<=0){if(S.events.length<maxEv)spawn();S.spawnT=R(3,5.5)}
+   if(S.T>65)S.T=Math.min(100,S.T+.1*dt);else if(S.T<30)S.T=Math.max(0,S.T-.04*dt);
+   if(S.T>=100){ending('riot')}
+   if(S.time>=S.dayLen){if(S.mic)finishMic();if(!S.paused)endDay()}
+   if(Math.floor(S.time*4)!==Math.floor((S.time-dt)*4))hud()}
+  for(const e of S.events){e.t+=dt;e.up(dt)}S.events=S.events.filter(e=>!e.done);
+  res.forEach(r=>updRes(r,dt));S.flash=Math.max(0,S.flash-dt*3)}
+ cx.setTransform(DPR,0,0,DPR,0,0);scene();wall();
+ for(const e of S.events)if(e.type==='fire'||e.type==='pigeons')e.draw();
+ [...res].sort((a,b)=>a.id%3-b.id%3).forEach(drawRes);
+ for(const e of S.events)if(e.type!=='fire'&&e.type!=='pigeons')e.draw();
+ if(S.ending==='good'){for(let i=0;i<30;i++){const p=(now/4000+i*.037)%1;cx.fillStyle=['#f2c14e','#9b6bff','#ff4d5e','#5fd39a'][i%4];cx.fillRect((i*97+Math.sin(now/600+i)*30)%W,p*G,6,10)}}
+ if(S.snap&&!S.paused){const f=S.snap;S.snap=null;doSnap(f)}
+ viewfinder();
+ if(S.flash>0){cx.fillStyle=`rgba(255,255,255,${S.flash*.8})`;cx.fillRect(0,0,W,H)}
+ requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+hud();title();
+}
+</script>
+</body>
+</html>
