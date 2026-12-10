@@ -51,11 +51,13 @@ export class GameAudio {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     this.master.connect(comp); comp.connect(ctx.destination);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = 1; this.sfx.connect(this.master);
+    // мікс: голоси найгучніші, звуки й музика стихають під репліку
+    this.sfxDuck = ctx.createGain(); this.sfxDuck.gain.value = 1; this.sfxDuck.connect(this.master);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.72; this.sfx.connect(this.sfxDuck);
     // приглушення музики, коли звучить голос
     this.duck = ctx.createGain(); this.duck.gain.value = 1; this.duck.connect(this.master);
-    this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0.32; this.musicBus.connect(this.duck);
-    this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.15; this.voiceBus.connect(this.master);
+    this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0.24; this.musicBus.connect(this.duck);
+    this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.5; this.voiceBus.connect(this.master);
     // буфер шуму
     const len = ctx.sampleRate * 2;
     this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -196,8 +198,8 @@ export class GameAudio {
       SE.idle.playbackRate.setTargetAtTime(r, t, 0.04);
       SE.load.playbackRate.setTargetAtTime(r * 0.92, t, 0.04);
       const on = st.on ? vol : 0, hi = rpm / 7000;
-      SE.gi.gain.setTargetAtTime(on * (0.42 + hi * 0.15) * (1 - load * 0.55), t, st.on ? 0.06 : 0.25);
-      SE.gl.gain.setTargetAtTime(on * (0.12 + load * 0.75 + hi * 0.2), t, st.on ? 0.06 : 0.25);
+      SE.gi.gain.setTargetAtTime(on * (0.26 + hi * 0.1) * (1 - load * 0.55), t, st.on ? 0.06 : 0.25);
+      SE.gl.gain.setTargetAtTime(on * (0.08 + load * 0.45 + hi * 0.12), t, st.on ? 0.06 : 0.25);
       SE.lp.frequency.setTargetAtTime(900 + rpm * 0.6 + load * 3500 + (st.spinning ? 1500 : 0), t, 0.06);
     } else E.out.gain.setTargetAtTime(target, t, st.on ? 0.06 : 0.25);
     // шини
@@ -205,7 +207,7 @@ export class GameAudio {
     const asph = st.snow ? 0.25 : 1;
     const SK = this.sl_skid;
     if (SK) {
-      SK.g.gain.setTargetAtTime(sl * sl * 0.75 * asph, t, 0.05);
+      SK.g.gain.setTargetAtTime(sl * sl * 0.45 * asph, t, 0.05);
       SK.src.playbackRate.setTargetAtTime(0.88 + sl * 0.2 + st.speed * 0.002, t, 0.1);
     }
     this.screech.g.gain.setTargetAtTime(SK ? 0 : sl * 0.32 * asph, t, 0.04);
@@ -217,7 +219,7 @@ export class GameAudio {
     const sp = st.speed;
     const WL = this.sl_wind;
     if (WL) {
-      WL.g.gain.setTargetAtTime(Math.min(0.42, sp * sp * 0.00022) * vol, t, 0.2);
+      WL.g.gain.setTargetAtTime(Math.min(0.22, sp * sp * 0.00012) * vol, t, 0.2);
       WL.flt.frequency.setTargetAtTime(500 + sp * 60, t, 0.2);
       WL.src.playbackRate.setTargetAtTime(clamp(0.8 + sp * 0.008, 0.8, 1.35), t, 0.3);
     }
@@ -225,7 +227,7 @@ export class GameAudio {
     this.wind.flt.frequency.setTargetAtTime(300 + sp * 22, t, 0.2);
     this.rumble.g.gain.setTargetAtTime(Math.min(0.35, sp * 0.012) * vol, t, 0.1);
     const SC = this.sl_scrape;
-    if (SC) SC.g.gain.setTargetAtTime(clamp(st.scrape, 0, 1) * 0.55 * vol, t, 0.03);
+    if (SC) SC.g.gain.setTargetAtTime(clamp(st.scrape, 0, 1) * 0.35 * vol, t, 0.03);
     this.scrapeL.g.gain.setTargetAtTime(SC ? 0 : clamp(st.scrape, 0, 1) * 0.3 * vol, t, 0.03);
   }
 
@@ -235,13 +237,13 @@ export class GameAudio {
   }
 
   // ---------- позиційні вузли ----------
-  panner(pos, ref = 6, roll = 1.2) {
+  panner(pos, ref = 6, roll = 1.2, dest = this.sfx) {
     const p = this.ctx.createPanner();
     p.panningModel = 'equalpower';
     p.distanceModel = 'inverse';
     p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 400;
     if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z);
-    p.connect(this.sfx);
+    p.connect(dest);
     return p;
   }
   dest(pos, ref, roll) { return pos ? this.panner(pos, ref, roll) : this.sfx; }
@@ -408,7 +410,7 @@ export class GameAudio {
       const g = c.createGain(); g.gain.value = 0;
       const p = this.panner(pos, 14, 1.0);
       src.connect(g); g.connect(p);
-      g.gain.setTargetAtTime(type === 'police' ? 0.42 : 0.36, c.currentTime, 0.1);
+      g.gain.setTargetAtTime(type === 'police' ? 0.28 : 0.24, c.currentTime, 0.1);
       s = { srcs: [src], g, p };
       this.sirens.set(id, s);
     }
@@ -539,19 +541,19 @@ export class GameAudio {
       case 'thump': return !!P('thump', 0.75 * clamp(k, 0.15, 1), rnd(0.85, 1.1));
       case 'hit': if (!S.hit) return false; P('hit', 0.9, rnd(0.9, 1.1)); P('thump', 0.8, rnd(0.8, 1)); return true;
       case 'door': return !!P('door', 0.85, rnd(0.95, 1.05));
-      case 'horn': return !!P('horn', 0.5, o.pitch || 1, 0, Math.max(0.15, o.dur || 0.45));
+      case 'horn': return !!P('horn', 0.35, o.pitch || 1, 0, Math.max(0.15, o.dur || 0.45));
       case 'garage': return !!P('garage', 1);
-      case 'pump': return !!P('pump', 0.75, rnd(0.92, 1.1));
-      case 'pour': return !!(S.pour && P('pour', 0.8, rnd(0.95, 1.05), rnd(0, S.pour[0].duration - 0.7), 0.56));
-      case 'scrub': return !!(S.scrub && P('scrub', 0.75, rnd(0.95, 1.1), rnd(0, S.scrub[0].duration - 0.4), 0.27));
+      case 'pump': return !!P('pump', 0.5, rnd(0.92, 1.1));
+      case 'pour': return !!(S.pour && P('pour', 0.5, rnd(0.95, 1.05), rnd(0, S.pour[0].duration - 0.7), 0.56));
+      case 'scrub': return !!(S.scrub && P('scrub', 0.45, rnd(0.95, 1.1), rnd(0, S.scrub[0].duration - 0.4), 0.27));
       case 'clamp': return !!P('clamp', 0.9);
       case 'spark': return !!P('spark', 0.45, rnd(0.75, 1.35));
-      case 'step': return !!P('step', o.snow ? 0.32 : 0.2, o.snow ? rnd(0.9, 1.1) : rnd(1.3, 1.45));
-      case 'jump': return !!P('jump', 0.22, rnd(1.15, 1.3));
+      case 'step': return !!P('step', o.snow ? 0.13 : 0.08, o.snow ? rnd(0.9, 1.1) : rnd(1.3, 1.45));
+      case 'jump': return !!P('jump', 0.14, rnd(1.15, 1.3));
       case 'whoosh': return !!P('whoosh', 0.55, rnd(0.95, 1.15));
       case 'gift': if (!S.gift) return false; P('gift', 0.55); P('jingle', 0.35, rnd(0.95, 1.1), 0, 0, 0.08); return true;
       case 'ding': return !!this.smpPlay('ding', this.sfx, 0.5);
-      case 'jingle': return !!P('jingle', 0.4, rnd(0.92, 1.12));
+      case 'jingle': return !!P('jingle', 0.25, rnd(0.92, 1.12));
       case 'fail': return !!this.smpPlay('fail', this.sfx, 0.22);
       case 'pop': return !!P('pop', 0.55, rnd(0.9, 1.2));
       case 'ui': return !!this.smpPlay('ui', this.sfx, 0.45, rnd(0.95, 1.1));
@@ -616,7 +618,7 @@ export class GameAudio {
     else if (e.v === 'm') rate = 0.95 + Math.random() * 0.08;
     let out;
     if (o.radio) out = this.radioFx();
-    else if (o.pos) out = this.panner(o.pos, 6, 1.2);
+    else if (o.pos) out = this.panner(o.pos, 7, 1.1, this.voiceBus);
     else out = this.voiceBus;
     const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
     const g = c.createGain(); g.gain.value = o.volume === undefined ? 1 : o.volume;
@@ -627,8 +629,8 @@ export class GameAudio {
     this.voActive.push(rec);
     if (imp) {
       try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (er) { }
-      this.duck.gain.setTargetAtTime(0.4, t, 0.08);
-      s.onended = () => { if (!this.voActive.some((x) => x !== rec && x.imp && x.end > c.currentTime)) this.duck.gain.setTargetAtTime(1, c.currentTime, 0.3); };
+      this.duck.gain.setTargetAtTime(0.35, t, 0.08); this.sfxDuck.gain.setTargetAtTime(0.5, t, 0.08);
+      s.onended = () => { if (!this.voActive.some((x) => x !== rec && x.imp && x.end > c.currentTime)) { this.duck.gain.setTargetAtTime(1, c.currentTime, 0.3); this.sfxDuck.gain.setTargetAtTime(1, c.currentTime, 0.4); } };
     }
     this.lastSay = performance.now();
     return dur;
@@ -638,7 +640,7 @@ export class GameAudio {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     for (const x of this.voActive) if (x.imp && x.end > t) { x.g.gain.setTargetAtTime(0, t, 0.03); try { x.s.stop(t + 0.12); } catch (er) { } x.end = t; }
-    this.duck.gain.setTargetAtTime(1, t, 0.3);
+    this.duck.gain.setTargetAtTime(1, t, 0.3); this.sfxDuck.gain.setTargetAtTime(1, t, 0.3);
   }
   radioFx() {
     const c = this.ctx;
@@ -722,7 +724,7 @@ export class GameAudio {
     }
   }
 
-  setMusic(on) { this.musicOn = on; if (this.ready) this.musicBus.gain.setTargetAtTime(on ? 0.32 : 0, this.ctx.currentTime, 0.3); }
+  setMusic(on) { this.musicOn = on; if (this.ready) this.musicBus.gain.setTargetAtTime(on ? 0.24 : 0, this.ctx.currentTime, 0.3); }
   update(dt) { if (this.ready && this.music) this.music.update(); }
 }
 
