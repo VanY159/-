@@ -88,15 +88,17 @@ export class Vehicle {
     this.fwdSpeed = this.vel.dot(_fwd);
     // кермо: менший кут на швидкості, більший у заносі
     const slipAng = Math.abs(Math.atan2(this.vel.dot(_side), Math.abs(this.fwdSpeed) + 0.5));
-    let maxS = 0.62 / (1 + v * 0.045);
-    if (v > 4 && slipAng > 0.15) maxS = Math.max(maxS, 0.5);
+    // на швидкості — малий кут керма, як у справжнього авто (стрілки дають повний хід миттєво)
+    let maxS = Math.min(0.62 / (1 + v * 0.1), 0.05 + 30 / Math.max(1, v * v));
+    if (v > 4 && v < 14 && slipAng > 0.15) maxS = Math.max(maxS, 0.45);
     let target = inp.steer * maxS;
     // допомога контрруллям: колеса тягнуться за напрямком руху, коли авто ковзає
     if (v > 4 && inp.handbrake < 0.5 && this.fwdSpeed > 0) {
       const beta = Math.atan2(this.vel.dot(_side), Math.abs(this.fwdSpeed));
       if (Math.abs(beta) > 0.12) target = clamp(target + (beta - Math.sign(beta) * 0.12) * 0.55, -0.62, 0.62);
     }
-    const rate = 2.8;
+    // кермо крутиться повільніше на швидкості, а до центру повертається швидше
+    const rate = (Math.abs(target) < Math.abs(this.steer) ? 4 : 2.6) / (1 + v * 0.04);
     this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
 
     // АКПП

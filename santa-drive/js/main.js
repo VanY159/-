@@ -327,6 +327,9 @@ class Game {
   // ---------- цикл ----------
   frame(t) {
     requestAnimationFrame((tt) => this.frame(tt));
+    // обмеження кадрів: 120-Гц екрани телефонів інакше малюють удвічі-вчетверо більше і гріються
+    const minMs = this.q.mobile ? 1000 / 31 : 1000 / 61;
+    if (t - this.last < minMs) return;
     let dt = (t - this.last) / 1000;
     this.last = t;
     if (!(dt > 0)) dt = 0.016;
