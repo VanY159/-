@@ -100,7 +100,7 @@ export class Peds {
     if (!arr) return;
     const text = this.rng.pick(arr);
     p.sayT = this.rng.range(6, 14);
-    this.audio.say(text, { pitch: p.pitch, pos: _v.set(p.x, 1.6, p.z), kid: p.kid, important });
+    this.audio.say(text, { pitch: p.pitch, pos: _v.set(p.x, 1.6, p.z), kid: p.kid, male: !p.kid && p.pitch < 1.03, important });
     this.onEvent && this.onEvent('say', { ped: p, text });
   }
 

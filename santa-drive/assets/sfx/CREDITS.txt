@@ -1,0 +1,45 @@
+Звуки: Freesound.org, ліцензія Creative Commons 0 (суспільне надбання).
+Оброблено (обрізано, нормалізовано, зроблено петлі) для гри «Санта Драйв».
+Номер — ID звуку на freesound.org (https://freesound.org/s/<ID>/).
+
+eng_idle      386792  engine_idle_loop_2.wav
+eng_load      748027  Sedan engine loop
+roar          386801  engine_rev_jump.wav
+crank         32416   car_engine_won't start.wav
+skid          71739   Chrysler LHS tire squeal 04
+wind          519128  winter-wind.mp3
+scrape        534853  MetalScrape_4.wav
+siren_police  746302  Police Siren
+siren_amb     469412  Ambulance siren
+crash_big     592388  Car Crash (with Glass)
+crash_mid1    545692  crash
+crash_mid2    151624  Clank Car Crash Collision
+crash_low1    332058  Collision
+crash_low2    332056  Fast Collision
+thump1        276600  body_hit.wav
+thump2        504626  BODY FALL - V HVY - DIRT
+hit           517744  Punch
+door1/2       488053, 488052  Car_Door_Close_01/02.wav
+horn          371833  J1_Car_Horn.mp3
+garage        371852  J4_Garage_Door.mp3
+pump1         378359  Pumping bicycle air pump
+pour          207781  Pouring Liquid.wav
+scrub         559696  scrubbing the floor.wav
+clamp         475435  Click_1(metal).wav
+spark         189630  Spark
+step1-6       614137  Snow Footsteps Crunch 1 Mono.wav
+jump          449996  whoosh_short_mid.wav
+whoosh        423799  Little Whoosh 2
+gift          880771  Sparkle Burst
+ding          462095  Sparkling Star 01.wav
+stars         880768  Twinkle Star Sparkle
+jingle1-3     369506, 413234, 541360  Sleigh bells hit / jingled bells shrt / Sleigh Bell Short 01
+fail          331912  Wrong Buzzer
+pop           202230  Pop sound
+ui            467951  UI Button Click
+tick          534094  clock-tick-01.flac
+firework1     736643  Fireworks3
+firework2     212683  Firework Explosion 3
+yay           563845  yay.mp3
+radio_in      524205  Radio Sign Off / Squelch
+radio_out     321906  Walkie Talkie - Roger Beep

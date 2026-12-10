@@ -258,7 +258,7 @@ class Game {
         this.story.stats.crashes++;
         if (d.imp > 3 && Math.random() < 0.7) {
           const t = BUMP_LINES[(Math.random() * BUMP_LINES.length) | 0];
-          au.say(t, { pitch: 0.8 + Math.random() * 0.5, pos: _v.set(d.car.x, 1.4, d.car.z) });
+          au.say(t, { pitch: 0.8 + Math.random() * 0.5, pos: _v.set(d.car.x, 1.4, d.car.z), vo: 'm' });
           ui.bubble({ position: new THREE.Vector3(d.car.x, d.car.y - 0.6, d.car.z), kid: false }, t, 2.5);
         }
       }
@@ -371,7 +371,7 @@ class Game {
     inp0.pollGamepad();
     // пауза
     if (inp0.hit('Escape', 'KeyP')) {
-      if (this.story.cut && inp0.hit('Escape')) { this.story.skipping = true; }
+      if (this.story.cut && inp0.hit('Escape')) { this.story.skipping = true; this.audio.hush(); }
       else if (this.mapOpen) { this.mapOpen = false; this.ui.toggleBigMap(false); }
       else if (!this.paused) this.openPause();
     }

@@ -1,5 +1,13 @@
-// Увесь звук синтезується WebAudio: двигун, шини, вітер, удари, сирени, музика («Щедрик»), голоси
+// Звук: семпли з бібліотеки Freesound (CC0) — двигун, шини, вітер, удари, сирени, дзвіночки…;
+// озвучка сюжету й перехожих — ElevenLabs; музика («Щедрик») і запасні звуки синтезуються WebAudio
 import { clamp, lerp } from './util.js';
+
+// файли assets/sfx/*.mp3; група = назва без числа в кінці (step3 → step)
+const SFX_FILES = ['eng_idle', 'eng_load', 'skid', 'wind', 'scrape', 'siren_police', 'siren_amb', 'crank', 'roar', 'door1', 'door2', 'horn',
+  'crash_big', 'crash_mid1', 'crash_mid2', 'crash_low1', 'crash_low2', 'thump1', 'thump2', 'hit', 'step1', 'step2', 'step3', 'step4', 'step5', 'step6',
+  'jump', 'garage', 'pump1', 'pour', 'scrub', 'clamp', 'spark', 'whoosh', 'gift', 'ding', 'stars', 'jingle1', 'jingle2', 'jingle3', 'fail', 'pop',
+  'ui', 'tick', 'firework1', 'firework2', 'yay', 'radio_in', 'radio_out'];
+const rnd = (a, b) => a + Math.random() * (b - a);
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 const N = { G3: 55, A3: 57, Bb3: 58, C4: 60, D4: 62, Eb4: 63, F4: 65, G4: 67, A4: 69, Bb4: 70, C5: 72, D5: 74, Eb5: 75, F5: 77, G5: 79, A5: 81, Bb5: 82, D3: 50, Eb3: 51, F3: 53, C3: 48, Bb2: 46, G2: 43, D2: 38 };
@@ -13,6 +21,24 @@ export class GameAudio {
     this.sirens = new Map();
     this.lastSay = 0;
     this.sayQueue = 0;
+    this.smp = {};
+    this.prefetch();
+  }
+
+  // Файли звуків і озвучки починають вантажитись ще на титульному екрані
+  prefetch() {
+    this.ab = new Map();
+    this.getAB = (u) => {
+      if (!this.ab.has(u)) {
+        const p = fetch(u).then((r) => { if (!r.ok) throw new Error(u); return r.arrayBuffer(); });
+        p.catch(() => this.ab.delete(u));
+        this.ab.set(u, p);
+      }
+      return this.ab.get(u);
+    };
+    for (const f of SFX_FILES) this.getAB('assets/sfx/' + f + '.mp3').catch(() => { });
+    this.voJson = fetch('assets/vo/voices.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    this.voJson.then((m) => { if (m) for (const k in m) for (const x of m[k]) this.getAB('assets/vo/' + x.f).catch(() => { }); });
   }
 
   init() {
@@ -26,7 +52,10 @@ export class GameAudio {
     comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
     this.master.connect(comp); comp.connect(ctx.destination);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 1; this.sfx.connect(this.master);
-    this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0.32; this.musicBus.connect(this.master);
+    // приглушення музики, коли звучить голос
+    this.duck = ctx.createGain(); this.duck.gain.value = 1; this.duck.connect(this.master);
+    this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0.32; this.musicBus.connect(this.duck);
+    this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.15; this.voiceBus.connect(this.master);
     // буфер шуму
     const len = ctx.sampleRate * 2;
     this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -48,6 +77,8 @@ export class GameAudio {
     this.buildLoops();
     this.music = new Music(this);
     this.ready = true;
+    this.loadSFX();
+    this.loadVO();
   }
 
   noise(brown = false) {
@@ -157,21 +188,45 @@ export class GameAudio {
     E.lp.frequency.setTargetAtTime(220 + rpm * 0.16 + load * 1600 + (st.spinning ? 600 : 0), t, 0.05);
     E.pre.gain.setTargetAtTime(0.35 + load * 0.9, t, 0.05);
     const target = st.on ? (0.16 + load * 0.2 + (rpm / 7000) * 0.14) * vol : 0;
-    E.out.gain.setTargetAtTime(target, t, st.on ? 0.06 : 0.25);
+    const SE = this.se;
+    if (SE) {
+      // записаний двигун: дві петлі (холостий / під навантаженням), висота — від обертів
+      E.out.gain.setTargetAtTime(0, t, 0.05);
+      const r = clamp(Math.pow(Math.max(rpm, 600) / 870, 0.62), 0.8, 3.1);
+      SE.idle.playbackRate.setTargetAtTime(r, t, 0.04);
+      SE.load.playbackRate.setTargetAtTime(r * 0.92, t, 0.04);
+      const on = st.on ? vol : 0, hi = rpm / 7000;
+      SE.gi.gain.setTargetAtTime(on * (0.42 + hi * 0.15) * (1 - load * 0.55), t, st.on ? 0.06 : 0.25);
+      SE.gl.gain.setTargetAtTime(on * (0.12 + load * 0.75 + hi * 0.2), t, st.on ? 0.06 : 0.25);
+      SE.lp.frequency.setTargetAtTime(900 + rpm * 0.6 + load * 3500 + (st.spinning ? 1500 : 0), t, 0.06);
+    } else E.out.gain.setTargetAtTime(target, t, st.on ? 0.06 : 0.25);
     // шини
     const sl = clamp(st.slip, 0, 1) * vol;
     const asph = st.snow ? 0.25 : 1;
-    this.screech.g.gain.setTargetAtTime(sl * 0.32 * asph, t, 0.04);
-    this.scrOscG.gain.setTargetAtTime(sl * 0.05 * asph, t, 0.04);
+    const SK = this.sl_skid;
+    if (SK) {
+      SK.g.gain.setTargetAtTime(sl * sl * 0.75 * asph, t, 0.05);
+      SK.src.playbackRate.setTargetAtTime(0.88 + sl * 0.2 + st.speed * 0.002, t, 0.1);
+    }
+    this.screech.g.gain.setTargetAtTime(SK ? 0 : sl * 0.32 * asph, t, 0.04);
+    this.scrOscG.gain.setTargetAtTime(SK ? 0 : sl * 0.05 * asph, t, 0.04);
     this.screech.flt.frequency.setTargetAtTime(1500 + sl * 900, t, 0.1);
     this.scrOsc.frequency.setTargetAtTime(950 + st.speed * 6, t, 0.1);
     // сніговий хрускіт
     this.crunch.g.gain.setTargetAtTime(st.snow ? Math.min(0.2, st.speed * 0.012 + sl * 0.2) * vol : 0, t, 0.08);
     const sp = st.speed;
-    this.wind.g.gain.setTargetAtTime(Math.min(0.3, sp * sp * 0.00018) * vol, t, 0.2);
+    const WL = this.sl_wind;
+    if (WL) {
+      WL.g.gain.setTargetAtTime(Math.min(0.42, sp * sp * 0.00022) * vol, t, 0.2);
+      WL.flt.frequency.setTargetAtTime(500 + sp * 60, t, 0.2);
+      WL.src.playbackRate.setTargetAtTime(clamp(0.8 + sp * 0.008, 0.8, 1.35), t, 0.3);
+    }
+    this.wind.g.gain.setTargetAtTime(WL ? 0 : Math.min(0.3, sp * sp * 0.00018) * vol, t, 0.2);
     this.wind.flt.frequency.setTargetAtTime(300 + sp * 22, t, 0.2);
     this.rumble.g.gain.setTargetAtTime(Math.min(0.35, sp * 0.012) * vol, t, 0.1);
-    this.scrapeL.g.gain.setTargetAtTime(clamp(st.scrape, 0, 1) * 0.3 * vol, t, 0.03);
+    const SC = this.sl_scrape;
+    if (SC) SC.g.gain.setTargetAtTime(clamp(st.scrape, 0, 1) * 0.55 * vol, t, 0.03);
+    this.scrapeL.g.gain.setTargetAtTime(SC ? 0 : clamp(st.scrape, 0, 1) * 0.3 * vol, t, 0.03);
   }
 
   setTraffic(k) {
@@ -234,6 +289,7 @@ export class GameAudio {
     if (!this.ready) return;
     const out = this.dest(o.pos, o.ref || 5, o.roll || 1.3);
     const k = o.k === undefined ? 1 : o.k;
+    if (this.playSample(name, o, out, k)) return;
     switch (name) {
       case 'crash': {
         const v = clamp(k, 0.15, 1);
@@ -341,10 +397,21 @@ export class GameAudio {
     if (!this.ready) return;
     let s = this.sirens.get(id);
     if (!on) {
-      if (s) { s.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); setTimeout(() => { try { s.o.stop(); s.l.stop(); } catch (e) { } }, 400); this.sirens.delete(id); }
+      if (s) { s.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); setTimeout(() => { try { for (const n of s.srcs) n.stop(); } catch (e) { } }, 400); this.sirens.delete(id); }
       return;
     }
     const c = this.ctx;
+    const sb = this.smp[type === 'police' ? 'siren_police' : 'siren_amb'];
+    if (!s && sb) {
+      const src = this.loopSrc(sb[0]);
+      src.playbackRate.value = 0.97 + Math.random() * 0.06;
+      const g = c.createGain(); g.gain.value = 0;
+      const p = this.panner(pos, 14, 1.0);
+      src.connect(g); g.connect(p);
+      g.gain.setTargetAtTime(type === 'police' ? 0.42 : 0.36, c.currentTime, 0.1);
+      s = { srcs: [src], g, p };
+      this.sirens.set(id, s);
+    }
     if (!s) {
       const o = c.createOscillator(); o.type = 'sawtooth';
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
@@ -358,7 +425,7 @@ export class GameAudio {
       l.connect(lg); lg.connect(o.frequency);
       o.start(); l.start();
       g.gain.setTargetAtTime(0.16, c.currentTime, 0.1);
-      s = { o, l, g, p };
+      s = { srcs: [o, l], g, p };
       this.sirens.set(id, s);
     }
     const P = s.p, t = c.currentTime;
@@ -384,14 +451,202 @@ export class GameAudio {
       const g = c.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + 0.02); g.gain.setValueAtTime(vol, at + len - 0.05); g.gain.linearRampToValueAtTime(0.0001, at + len);
       n.connect(bp); bp.connect(g); g.connect(bus); n.start(at); n.stop(at + len + 0.05);
     };
-    chirp(t, 1250, 1650);
-    hiss(t + 0.02, 0.18, 0.12);
+    if (this.smp.radio_in) this.smpPlay('radio_in', bus, 0.5); else { chirp(t, 1250, 1650); hiss(t + 0.02, 0.18, 0.12); }
     hiss(t + 0.15, dur, 0.022);
-    hiss(t + dur + 0.1, 0.22, 0.13);
-    chirp(t + dur + 0.12, 1650, 1100);
+    if (this.smp.radio_out) { hiss(t + dur + 0.1, 0.1, 0.08); this.smpPlay('radio_out', bus, 0.45, 1, 0, 0, dur + 0.12); }
+    else { hiss(t + dur + 0.1, 0.22, 0.13); chirp(t + dur + 0.12, 1650, 1100); }
     // голос
     this.say(text, { pitch: o.pitch || 0.85, rate: 1.12, important: true, radio: true, volume: 0.95 });
     return dur + 0.4;
+  }
+
+  // ---------- семпли (Freesound, CC0) ----------
+  async loadSFX() {
+    let i = 0;
+    const worker = async () => {
+      while (i < SFX_FILES.length) {
+        const f = SFX_FILES[i++];
+        try {
+          const b = await this.fetchBuf('assets/sfx/' + f + '.mp3');
+          const grp = f.replace(/\d+$/, '');
+          (this.smp[grp] || (this.smp[grp] = [])).push(b);
+          if (f === 'eng_load' || f === 'eng_idle' || f === 'skid' || f === 'wind' || f === 'scrape') this.startSampleLoops();
+        } catch (e) { }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+  // межі петлі без тиші, яку додає mp3-кодер
+  loopPts(buf) {
+    const d = buf.getChannelData(0), n = d.length;
+    let a = 0, b = n - 1;
+    while (a < n && Math.abs(d[a]) < 1e-4) a++;
+    while (b > a && Math.abs(d[b]) < 1e-4) b--;
+    return [a / buf.sampleRate, (b + 1) / buf.sampleRate];
+  }
+  loopSrc(buf) {
+    const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+    const [a, b] = this.loopPts(buf); s.loopStart = a; s.loopEnd = b;
+    s.start(0, a + Math.random() * (b - a) * 0.9);
+    return s;
+  }
+  startSampleLoops() {
+    const c = this.ctx, S = this.smp;
+    if (!this.se && S.eng_idle && S.eng_load) {
+      const E = { idle: this.loopSrc(S.eng_idle[0]), load: this.loopSrc(S.eng_load[0]) };
+      E.gi = c.createGain(); E.gi.gain.value = 0; E.gl = c.createGain(); E.gl.gain.value = 0;
+      E.lp = c.createBiquadFilter(); E.lp.type = 'lowpass'; E.lp.frequency.value = 2000; E.lp.Q.value = 0.7;
+      E.idle.connect(E.gi); E.load.connect(E.gl); E.gi.connect(E.lp); E.gl.connect(E.lp); E.lp.connect(this.sfx);
+      this.se = E;
+      this.eng.out.gain.value = 0;
+    }
+    const mkLoop = (name, f) => {
+      if (this['sl_' + name] || !S[name]) return;
+      const src = this.loopSrc(S[name][0]);
+      const flt = c.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = f;
+      const g = c.createGain(); g.gain.value = 0;
+      src.connect(flt); flt.connect(g); g.connect(this.sfx);
+      this['sl_' + name] = { src, flt, g };
+    };
+    mkLoop('skid', 9000); mkLoop('wind', 1200); mkLoop('scrape', 8000);
+  }
+  // програти семпл із групи; off/dur — вирізати шматок (для повторюваних дій)
+  smpPlay(grp, out, vol = 1, rate = 1, off = 0, dur = 0, at = 0) {
+    const arr = this.smp[grp];
+    if (!arr || !arr.length) return null;
+    const buf = arr[(Math.random() * arr.length) | 0];
+    const c = this.ctx, t = c.currentTime + at;
+    const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+    const g = c.createGain();
+    s.connect(g); g.connect(out);
+    if (off > 0) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.012); } else g.gain.value = vol;
+    if (dur) {
+      const fo = Math.min(0.08, dur * 0.3);
+      g.gain.setValueAtTime(vol, t + Math.max(0.013, dur - fo)); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      s.start(t, off, (dur + 0.02) * rate);
+    } else s.start(t, off);
+    return s;
+  }
+  // семплова версія звуку; false — семплу немає, лишається синтез
+  playSample(name, o, out, k) {
+    const S = this.smp, P = (g, v, r = 1, off = 0, dur = 0, at = 0) => this.smpPlay(g, out, v, r, off, dur, at);
+    switch (name) {
+      case 'crash': {
+        const v = clamp(k, 0.15, 1);
+        const g = v > 0.65 ? 'crash_big' : v > 0.35 ? 'crash_mid' : 'crash_low';
+        return !!P(g, 0.45 + v * 0.6, rnd(0.9, 1.08));
+      }
+      case 'thump': return !!P('thump', 0.75 * clamp(k, 0.15, 1), rnd(0.85, 1.1));
+      case 'hit': if (!S.hit) return false; P('hit', 0.9, rnd(0.9, 1.1)); P('thump', 0.8, rnd(0.8, 1)); return true;
+      case 'door': return !!P('door', 0.85, rnd(0.95, 1.05));
+      case 'horn': return !!P('horn', 0.5, o.pitch || 1, 0, Math.max(0.15, o.dur || 0.45));
+      case 'garage': return !!P('garage', 1);
+      case 'pump': return !!P('pump', 0.75, rnd(0.92, 1.1));
+      case 'pour': return !!(S.pour && P('pour', 0.8, rnd(0.95, 1.05), rnd(0, S.pour[0].duration - 0.7), 0.56));
+      case 'scrub': return !!(S.scrub && P('scrub', 0.75, rnd(0.95, 1.1), rnd(0, S.scrub[0].duration - 0.4), 0.27));
+      case 'clamp': return !!P('clamp', 0.9);
+      case 'spark': return !!P('spark', 0.45, rnd(0.75, 1.35));
+      case 'step': return !!P('step', o.snow ? 0.32 : 0.2, o.snow ? rnd(0.9, 1.1) : rnd(1.3, 1.45));
+      case 'jump': return !!P('jump', 0.22, rnd(1.15, 1.3));
+      case 'whoosh': return !!P('whoosh', 0.55, rnd(0.95, 1.15));
+      case 'gift': if (!S.gift) return false; P('gift', 0.55); P('jingle', 0.35, rnd(0.95, 1.1), 0, 0, 0.08); return true;
+      case 'ding': return !!this.smpPlay('ding', this.sfx, 0.5);
+      case 'jingle': return !!P('jingle', 0.4, rnd(0.92, 1.12));
+      case 'fail': return !!this.smpPlay('fail', this.sfx, 0.22);
+      case 'pop': return !!P('pop', 0.55, rnd(0.9, 1.2));
+      case 'ui': return !!this.smpPlay('ui', this.sfx, 0.45, rnd(0.95, 1.1));
+      case 'tick': return !!this.smpPlay('tick', this.sfx, 0.6);
+      case 'firework': return !!(S.firework && this.smpPlay('firework', o.pos ? this.panner(o.pos, 30, 1) : this.sfx, 0.9, rnd(0.9, 1.1)));
+      case 'stars': return !!P('stars', 0.35, rnd(0.95, 1.15));
+      case 'yay': return !!P('yay', 0.45, rnd(0.95, 1.12));
+      case 'crank': return !!(S.crank && P('crank', 0.7, 1, rnd(0, Math.max(0, S.crank[0].duration - (o.dur || 1.2) - 0.1)), o.dur || 1.2));
+      case 'crankFail': return !!(S.crank && P('crank', 0.7, 0.92, rnd(0, 1), 0.6));
+      case 'roar': return !!P('roar', 0.75);
+    }
+    return false;
+  }
+
+  // ---------- озвучка (ElevenLabs) ----------
+  // assets/vo/voices.json: { нормалізований текст: [{ f: файл, v: голос, d: тривалість }] }
+  static norm(t) { return t.toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, ' ').trim(); }
+  decode(ab) { return new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej)); }
+  async fetchBuf(url) {
+    const ab = await this.getAB(url);
+    return this.decode(ab.slice(0));
+  }
+  async loadVO() {
+    this.voBuf = new Map(); this.voLoading = new Map(); this.sayTok = 0; this.voActive = [];
+    this.vo = await this.voJson;
+    if (!this.vo) return;
+    const files = [];
+    for (const k in this.vo) for (const x of this.vo[k]) if (!files.includes(x.f)) files.push(x.f);
+    let i = 0;
+    const worker = async () => { while (i < files.length) await this.voGet(files[i++]).catch(() => { }); };
+    await Promise.all([worker(), worker(), worker()]);
+  }
+  voGet(f) {
+    if (this.voBuf.has(f)) return Promise.resolve(this.voBuf.get(f));
+    if (!this.voLoading.has(f)) {
+      const p = this.fetchBuf('assets/vo/' + f).then((b) => { this.voBuf.set(f, b); return b; });
+      p.catch(() => this.voLoading.delete(f));
+      this.voLoading.set(f, p);
+    }
+    return this.voLoading.get(f);
+  }
+  voFind(text, o) {
+    if (!this.vo) return null;
+    const list = this.vo[GameAudio.norm(text)];
+    if (!list) return null;
+    const want = o.vo || (o.male ? 'm' : 'f');
+    return list.find((x) => x.v === want) || list[0];
+  }
+  // повертає тривалість репліки (с) або -1, якщо її пропущено
+  playVO(e, o = {}) {
+    const c = this.ctx, t = c.currentTime, buf = this.voBuf.get(e.f);
+    const story = e.v === 'did' || e.v === 'hero' || e.v === 'sus';
+    const imp = o.important || story;
+    this.voActive = this.voActive.filter((x) => x.end > t);
+    if (imp) { this.hush(); }
+    else {
+      // фонові репліки не перебивають сюжет і не накладаються більше ніж по дві
+      if (this.voActive.some((x) => x.imp) || this.voActive.length >= 2) return -1;
+    }
+    let rate = 1;
+    if (e.v === 'f') rate = o.kid ? 1.24 : o.male ? 0.86 : 0.97 + Math.random() * 0.07;
+    else if (e.v === 'm') rate = 0.95 + Math.random() * 0.08;
+    let out;
+    if (o.radio) out = this.radioFx();
+    else if (o.pos) out = this.panner(o.pos, 6, 1.2);
+    else out = this.voiceBus;
+    const s = c.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate;
+    const g = c.createGain(); g.gain.value = o.volume === undefined ? 1 : o.volume;
+    s.connect(g); g.connect(out);
+    s.start(t);
+    const dur = buf.duration / rate;
+    const rec = { s, g, imp, end: t + dur };
+    this.voActive.push(rec);
+    if (imp) {
+      try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (er) { }
+      this.duck.gain.setTargetAtTime(0.4, t, 0.08);
+      s.onended = () => { if (!this.voActive.some((x) => x !== rec && x.imp && x.end > c.currentTime)) this.duck.gain.setTargetAtTime(1, c.currentTime, 0.3); };
+    }
+    this.lastSay = performance.now();
+    return dur;
+  }
+  // зупинити сюжетну репліку (перемотування кат-сцени / наступна репліка)
+  hush() {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    for (const x of this.voActive) if (x.imp && x.end > t) { x.g.gain.setTargetAtTime(0, t, 0.03); try { x.s.stop(t + 0.12); } catch (er) { } x.end = t; }
+    this.duck.gain.setTargetAtTime(1, t, 0.3);
+  }
+  radioFx() {
+    const c = this.ctx;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.1;
+    const ws = c.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 3); } ws.curve = cv;
+    const g = c.createGain(); g.gain.value = 0.7;
+    bp.connect(ws); ws.connect(g); g.connect(this.sfx);
+    return bp;
   }
 
   // ---------- голоси ----------
@@ -399,6 +654,17 @@ export class GameAudio {
     if (!this.ready) return 0;
     text = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim();
     if (!text) return 0;
+    // записана озвучка (ElevenLabs), якщо репліка є в маніфесті
+    const e = this.voFind(text, o);
+    if (e) {
+      const tok = ++this.sayTok;
+      if (this.voBuf.has(e.f)) { const d = this.playVO(e, o); if (d >= 0) return d; return e.d; }
+      if (o.important) {
+        const t0 = performance.now();
+        this.voGet(e.f).then(() => { if (tok === this.sayTok && performance.now() - t0 < 1800) this.playVO(e, o); }).catch(() => {});
+        return e.d;
+      }
+    }
     if (this.radioUntil && performance.now() < this.radioUntil && !o.radio) o = { ...o, important: false };
     if (o.radio) this.radioUntil = performance.now() + 600 + text.length * 60;
     const now = performance.now();

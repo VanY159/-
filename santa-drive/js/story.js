@@ -202,8 +202,8 @@ export class Story {
     if (this.skipping) return Promise.resolve();
     if (shotFn) shotFn();
     this.g.ui.showDialog(who.name, text, who.color);
-    this.g.audio.say(text, { pitch: who.pitch, important: true });
-    const auto = Math.max(3.2, text.length * 0.075);
+    const vd = this.g.audio.say(text, { pitch: who.pitch, important: true }) || 0;
+    const auto = Math.max(3.2, text.length * 0.075, vd - 1.1);
     let t = 0;
     return this.waitFor((dt) => {
       t += dt;
@@ -237,7 +237,7 @@ export class Story {
     await this.line(DID, 'З днем народження, онучку! Вісімнадцять років — справжній дорослий!', two);
     this.gpMode = 'talk';
     await this.line(HERO, 'Дякую, діду! Ти казав, що маєш для мене якийсь сюрприз?', onHero);
-    await this.line(DID, 'Авжеж! Пам\'ятаєш мого старого білого універсала? Відтепер він твій!', onGp);
+    await this.line(DID, 'Авжеж! Пам\'ятаєш мого старого сріблястого універсала? Відтепер він твій!', onGp);
     await this.line(DID, 'Стоїть у гаражному кооперативі «Мотор», бокс номер тринадцять. Це на західній околиці.', onGp);
     await this.line(HERO, 'Та він же років десять не їздив!', onHero);
     await this.line(DID, 'Тож доведеться попрацювати: помити, підкачати колеса, залити бензин і завести від бустера. Усе є в гаражі.', two);
@@ -311,10 +311,10 @@ export class Story {
   // Коротка репліка під час гри — бульбашка над героєм (або над авто)
   quick(who, text) {
     const g = this.g;
-    const dur = Math.max(2.6, text.length * 0.065);
+    const vd = g.audio.say(text, { pitch: who.pitch, important: true }) || 0;
+    const dur = Math.max(2.6, text.length * 0.065, vd + 0.2);
     const target = g.player.inCar ? { position: g.veh.pos, kid: false } : g.player;
     g.ui.bubble(target, text, dur);
-    g.audio.say(text, { pitch: who.pitch, important: true });
     let t = 0;
     return this.waitFor((dt) => (t += dt) >= dur);
   }
@@ -733,8 +733,8 @@ export class Story {
     if (st === 'garage' && !this.metNeighbor && Math.hypot(g.player.pos.x + 462, g.player.pos.z - 19) < 6) {
       this.metNeighbor = true;
       this.neighborTalk = 5;
-      g.audio.say('О, онук Михайловича! Тринадцятий бокс стоїть закритий уже років десять. Ключ є?', { pitch: SUS.pitch, important: true });
-      g.ui.bubble({ char: this.neighbor, kid: false }, 'О, онук Михайловича! 13-й бокс закритий уже років десять!', 4.5);
+      const vd = g.audio.say('О, онук Михайловича! Тринадцятий бокс стоїть закритий уже років десять. Ключ є?', { pitch: SUS.pitch, important: true }) || 0;
+      g.ui.bubble({ char: this.neighbor, kid: false }, 'О, онук Михайловича! 13-й бокс закритий уже років десять!', Math.max(4.5, vd));
     }
     // до діда
     const pos = g.player.inCar ? g.veh.pos : g.player.pos;
@@ -776,8 +776,8 @@ export class Story {
       if (dg < 3.5 && this.grandpaTalkT <= 0 && st !== 'intro') {
         this.grandpaTalkT = 14;
         const t = st === 'garage' ? 'Гараж на заході міста, бокс тринадцять! Біжи!' : st === 'tasks' || st === 'start' ? 'Ну як там машина? Заводиться?' : st === 'delivery' ? 'Чого стоїш? Діти чекають!' : 'Молодець, онучку! Справжній Санта!';
-        g.audio.say(t, { pitch: DID.pitch });
-        g.ui.bubble({ char: this.grandpa, kid: false }, t, 3.5);
+        const vd = g.audio.say(t, { pitch: DID.pitch }) || 0;
+        g.ui.bubble({ char: this.grandpa, kid: false }, t, Math.max(3.5, vd));
       }
     }
   }
