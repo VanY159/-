@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="uk" class="no-js">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Хвіст Трубою — грумінг, перетримка та дресирування собак</title>
+  <meta name="claude:search" content="Готовий односторінковий сайт для студії догляду за собаками: грумінг, садочок, перетримка, дресирування. Відвідувач гортає послуги, пакети з цінами, команду, галерею, відгуки й FAQ, а потім записується через форму. Теплий помаранчево-кремовий стиль із намальованими псами. Лендинг-шаблон для продажу клієнту.">
+  <meta name="description" content="Студія догляду за собаками: грумінг, денний садочок, перетримка, дресирування та вигул. Онлайн-запис за 1 хвилину.">
+  <meta property="og:title" content="Хвіст Трубою — студія догляду за собаками">
+  <meta property="og:description" content="Грумінг, садочок, перетримка й дресирування. Любимо собак так само, як ви.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#E2683C">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23E2683C'/%3E%3Cellipse cx='32' cy='40' rx='11' ry='9' fill='%23FBF6EE'/%3E%3Ccircle cx='18' cy='26' r='6' fill='%23FBF6EE'/%3E%3Ccircle cx='27' cy='17' r='6' fill='%23FBF6EE'/%3E%3Ccircle cx='37' cy='17' r='6' fill='%23FBF6EE'/%3E%3Ccircle cx='46' cy='26' r='6' fill='%23FBF6EE'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Спільні SVG-ілюстрації собак (кольори задаються CSS-змінними --fur, --ear, --spot) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="dog-head" viewBox="0 0 200 200">
+      <ellipse cx="52" cy="78" rx="26" ry="48" transform="rotate(18 52 78)" fill="var(--ear)"/>
+      <ellipse cx="148" cy="78" rx="26" ry="48" transform="rotate(-18 148 78)" fill="var(--ear)"/>
+      <ellipse cx="100" cy="104" rx="62" ry="64" fill="var(--fur)"/>
+      <ellipse cx="128" cy="86" rx="20" ry="24" fill="var(--spot)"/>
+      <ellipse cx="100" cy="138" rx="36" ry="28" fill="#FBF6EE"/>
+      <circle cx="76" cy="94" r="8" fill="#1F1B16"/>
+      <circle cx="124" cy="94" r="8" fill="#1F1B16"/>
+      <circle cx="79" cy="91" r="2.6" fill="#fff"/>
+      <circle cx="127" cy="91" r="2.6" fill="#fff"/>
+      <ellipse cx="100" cy="124" rx="13" ry="9" fill="#1F1B16"/>
+      <path d="M100 133 v10 M100 143 q-10 8 -18 0 M100 143 q10 8 18 0" stroke="#1F1B16" stroke-width="4" stroke-linecap="round" fill="none"/>
+      <path d="M92 150 q8 18 16 0 z" fill="#E86A72"/>
+    </symbol>
+    <symbol id="dog-sit" viewBox="0 0 240 260">
+      <path d="M180 200 q40 -20 34 -70" stroke="var(--fur)" stroke-width="18" stroke-linecap="round" fill="none"/>
+      <ellipse cx="120" cy="190" rx="70" ry="62" fill="var(--fur)"/>
+      <ellipse cx="120" cy="200" rx="34" ry="44" fill="#FBF6EE"/>
+      <rect x="80" y="210" width="26" height="46" rx="13" fill="var(--fur)"/>
+      <rect x="134" y="210" width="26" height="46" rx="13" fill="var(--fur)"/>
+      <ellipse cx="93" cy="252" rx="17" ry="8" fill="#FBF6EE"/>
+      <ellipse cx="147" cy="252" rx="17" ry="8" fill="#FBF6EE"/>
+      <rect x="88" y="128" width="64" height="14" rx="7" fill="var(--collar, #E2683C)"/>
+      <circle cx="120" cy="148" r="8" fill="#F2B84B"/>
+      <use href="#dog-head" x="40" y="-14" width="160" height="160"/>
+    </symbol>
+    <symbol id="paw" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="42" rx="14" ry="12"/>
+      <ellipse cx="14" cy="28" rx="6" ry="8"/>
+      <ellipse cx="25" cy="17" rx="6" ry="8"/>
+      <ellipse cx="39" cy="17" rx="6" ry="8"/>
+      <ellipse cx="50" cy="28" rx="6" ry="8"/>
+    </symbol>
+    <symbol id="bone" viewBox="0 0 100 40">
+      <path d="M22 8a10 10 0 0 0-14 14a10 10 0 0 0 14 14h56a10 10 0 0 0 14-14a10 10 0 0 0-14-14z"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav" id="top">
+  <div class="container nav__inner">
+    <a href="#top" class="logo" aria-label="На початок">
+      <svg class="logo__paw"><use href="#paw"/></svg>
+      <span data-brand>Хвіст Трубою</span>
+    </a>
+    <nav class="nav__links" id="menu" aria-label="Головне меню">
+      <a href="#services">Послуги</a>
+      <a href="#prices">Ціни</a>
+      <a href="#team">Команда</a>
+      <a href="#reviews">Відгуки</a>
+      <a href="#faq">Питання</a>
+      <a href="#contacts">Контакти</a>
+    </nav>
+    <a href="tel:+380670000000" class="nav__phone" data-phone-link><span data-phone>+38 (067) 000-00-00</span></a>
+    <a href="#booking" class="btn btn--small nav__cta">Записатися</a>
+    <button class="burger" aria-label="Відкрити меню" aria-expanded="false" aria-controls="menu"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main>
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="container hero__grid">
+      <div class="hero__text reveal">
+        <p class="eyebrow"><svg><use href="#paw"/></svg> Студія догляду за собаками · Київ</p>
+        <h1>Щасливий пес —<br><em>щасливий</em> власник</h1>
+        <p class="lead">Грумінг, денний садочок, перетримка і дресирування в одному місці. Без клітей, без стресу, з фотозвітом кожного дня.</p>
+        <div class="hero__actions">
+          <a href="#booking" class="btn">Записати улюбленця</a>
+          <a href="#services" class="btn btn--ghost">Що ми вміємо</a>
+        </div>
+        <ul class="hero__stats">
+          <li><strong data-count="2400">0</strong><span>собак-клієнтів</span></li>
+          <li><strong data-count="9">0</strong><span>років досвіду</span></li>
+          <li><strong>4.9<small>/5</small></strong><span>рейтинг у Google</span></li>
+        </ul>
+      </div>
+      <div class="hero__art reveal">
+        <div class="blob blob--1"></div>
+        <div class="blob blob--2"></div>
+        <svg class="hero__dog" style="--fur:#D98A4E;--ear:#9A5428;--spot:#C2733A" viewBox="0 0 240 260" role="img" aria-label="Усміхнений пес"><use href="#dog-sit"/></svg>
+        <div class="badge badge--1"><svg><use href="#bone"/></svg> Фотозвіт щодня</div>
+        <div class="badge badge--2">⭐ 4.9 · 380 відгуків</div>
+        <div class="badge badge--3">🐾 Без клітей</div>
+      </div>
+    </div>
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee__track">
+        <span>Грумінг</span><svg><use href="#paw"/></svg><span>Садочок</span><svg><use href="#paw"/></svg><span>Перетримка</span><svg><use href="#paw"/></svg><span>Дресирування</span><svg><use href="#paw"/></svg><span>Вигул</span><svg><use href="#paw"/></svg><span>Таксі для собак</span><svg><use href="#paw"/></svg>
+        <span>Грумінг</span><svg><use href="#paw"/></svg><span>Садочок</span><svg><use href="#paw"/></svg><span>Перетримка</span><svg><use href="#paw"/></svg><span>Дресирування</span><svg><use href="#paw"/></svg><span>Вигул</span><svg><use href="#paw"/></svg><span>Таксі для собак</span><svg><use href="#paw"/></svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- SERVICES -->
+  <section class="section" id="services">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow">Послуги</p>
+        <h2>Усе, що потрібно вашому псові</h2>
+        <p class="section__sub">Обирайте одну послугу або комбінуйте — для постійних клієнтів діють пакети зі знижкою до 20%.</p>
+      </div>
+      <div class="services">
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#F7D9C9">✂️</div>
+          <h3>Грумінг</h3>
+          <p>Купання, стрижка за породним стандартом, тримінг, догляд за кігтями, вухами й зубами. Гіпоалергенна косметика.</p>
+          <p class="service__price">від <b>650 ₴</b></p>
+        </article>
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#DCE8D9">🏡</div>
+          <h3>Денний садочок</h3>
+          <p>Ігри в групах за розміром і темпераментом, прогулянки, відпочинок. Ви на роботі — пес не нудьгує.</p>
+          <p class="service__price">від <b>450 ₴</b> / день</p>
+        </article>
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#FBE7BE">🌙</div>
+          <h3>Перетримка</h3>
+          <p>Домашні умови на час вашої відпустки: окремий лежак, режим годування як удома, відео щовечора.</p>
+          <p class="service__price">від <b>600 ₴</b> / доба</p>
+        </article>
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#E3DDF3">🎓</div>
+          <h3>Дресирування</h3>
+          <p>Базовий курс послуху, корекція поведінки, соціалізація цуценят. Тільки позитивне підкріплення.</p>
+          <p class="service__price">від <b>700 ₴</b> / заняття</p>
+        </article>
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#D6ECF0">🦮</div>
+          <h3>Вигул</h3>
+          <p>Прогулянки 30–60 хвилин з GPS-треком у реальному часі. Забираємо з дому і повертаємо втомленим і щасливим.</p>
+          <p class="service__price">від <b>250 ₴</b></p>
+        </article>
+        <article class="card service reveal">
+          <div class="service__icon" style="--c:#F7D9C9">🚐</div>
+          <h3>Зоотаксі</h3>
+          <p>Безпечне перевезення в обладнаному авто до нас, до ветеринара чи на вокзал. Фіксація й вода в дорозі.</p>
+          <p class="service__price">від <b>200 ₴</b></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section class="section section--dark">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow eyebrow--light">Як це працює</p>
+        <h2>Чотири кроки до спокою</h2>
+      </div>
+      <ol class="steps">
+        <li class="step reveal"><span class="step__num">01</span><h3>Заявка</h3><p>Залишаєте заявку на сайті або дзвоните. Передзвонюємо за 15 хвилин.</p></li>
+        <li class="step reveal"><span class="step__num">02</span><h3>Знайомство</h3><p>Безкоштовний пробний візит: дізнаємося характер, звички та улюблені іграшки.</p></li>
+        <li class="step reveal"><span class="step__num">03</span><h3>Турбота</h3><p>Працюємо за індивідуальним планом. Ви отримуєте фото й відео в Telegram.</p></li>
+        <li class="step reveal"><span class="step__num">04</span><h3>Щасливий хвіст</h3><p>Повертаємо улюбленця доглянутим, втомленим і задоволеним. Гарантовано.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- PRICES -->
+  <section class="section" id="prices">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow">Пакети</p>
+        <h2>Вигідніше разом</h2>
+        <p class="section__sub">Ціни для собак середнього розміру (10–25 кг). Для малих порід — мінус 15%, для великих — плюс 20%.</p>
+      </div>
+      <div class="toggle reveal" role="tablist" aria-label="Період оплати">
+        <button class="toggle__btn is-active" data-period="month" role="tab" aria-selected="true">Щомісяця</button>
+        <button class="toggle__btn" data-period="once" role="tab" aria-selected="false">Разово</button>
+      </div>
+      <div class="plans">
+        <article class="card plan reveal">
+          <h3>Охайний</h3>
+          <p class="plan__desc">Для тих, хто любить чистоту</p>
+          <p class="plan__price"><b data-month="1 090" data-once="1 300">1 090</b> ₴ <span data-label>/ міс</span></p>
+          <ul>
+            <li>2 комплексні грумінги</li>
+            <li>Стрижка кігтів без обмежень</li>
+            <li>Чистка вух і зубів</li>
+            <li class="is-off">Садочок</li>
+          </ul>
+          <a href="#booking" class="btn btn--ghost btn--block" data-plan="Охайний">Обрати</a>
+        </article>
+        <article class="card plan plan--hot reveal">
+          <span class="plan__tag">Найпопулярніший</span>
+          <h3>Активний</h3>
+          <p class="plan__desc">Пес зайнятий, ви — спокійні</p>
+          <p class="plan__price"><b data-month="6 900" data-once="8 100">6 900</b> ₴ <span data-label>/ міс</span></p>
+          <ul>
+            <li>16 днів садочка</li>
+            <li>1 комплексний грумінг</li>
+            <li>Щоденний фотозвіт</li>
+            <li>Зоотаксі зі знижкою 50%</li>
+          </ul>
+          <a href="#booking" class="btn btn--block" data-plan="Активний">Обрати</a>
+        </article>
+        <article class="card plan reveal">
+          <h3>Вихований</h3>
+          <p class="plan__desc">Курс послуху за 8 тижнів</p>
+          <p class="plan__price"><b data-month="4 800" data-once="5 600">4 800</b> ₴ <span data-label>/ міс</span></p>
+          <ul>
+            <li>8 занять з кінологом</li>
+            <li>Домашні завдання у відео</li>
+            <li>Чат з тренером 24/7</li>
+            <li>Сертифікат курсу</li>
+          </ul>
+          <a href="#booking" class="btn btn--ghost btn--block" data-plan="Вихований">Обрати</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- TEAM -->
+  <section class="section section--tint" id="team">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow">Команда</p>
+        <h2>Люди, яким довіряють хвости</h2>
+      </div>
+      <div class="team">
+        <article class="person reveal">
+          <div class="person__pic" style="--bg:#F7D9C9"><svg style="--fur:#F2F2F2;--ear:#3A3A3A;--spot:#3A3A3A" viewBox="0 0 200 200"><use href="#dog-head"/></svg></div>
+          <h3>Олена Коваль</h3><p class="person__role">Засновниця, грумерка</p>
+          <p>Чемпіонка України з грумінгу 2023. Знає підхід навіть до найвередливіших пуделів.</p>
+        </article>
+        <article class="person reveal">
+          <div class="person__pic" style="--bg:#DCE8D9"><svg style="--fur:#E8B25C;--ear:#B57A2C;--spot:#E8B25C" viewBox="0 0 200 200"><use href="#dog-head"/></svg></div>
+          <h3>Андрій Мельник</h3><p class="person__role">Кінолог</p>
+          <p>12 років дресирування. Перетворює «некерованих» підлітків на найкращих компаньйонів.</p>
+        </article>
+        <article class="person reveal">
+          <div class="person__pic" style="--bg:#FBE7BE"><svg style="--fur:#5B3A29;--ear:#3B2418;--spot:#7A5038" viewBox="0 0 200 200"><use href="#dog-head"/></svg></div>
+          <h3>Марта Ткачук</h3><p class="person__role">Вихователька садочка</p>
+          <p>Ветеринарна освіта та безмежне терпіння. Кожен пес у групі — під її пильним оком.</p>
+        </article>
+        <article class="person reveal">
+          <div class="person__pic" style="--bg:#E3DDF3"><svg style="--fur:#C9CED6;--ear:#8A919C;--spot:#FBF6EE" viewBox="0 0 200 200"><use href="#dog-head"/></svg></div>
+          <h3>Ігор Бондар</h3><p class="person__role">Вигульник, водій зоотаксі</p>
+          <p>Проходить з підопічними 15 км на день. Знає всі собачі майданчики міста.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- GALLERY -->
+  <section class="section" id="gallery">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow">Наші гості</p>
+        <h2>Вони вже з нами</h2>
+      </div>
+      <div class="gallery">
+        <figure class="tile tile--tall reveal" style="--bg:#E2683C"><svg style="--fur:#F4E3C8;--ear:#D9B98A;--spot:#F4E3C8;--collar:#1F1B16" viewBox="0 0 240 260"><use href="#dog-sit"/></svg><figcaption>Бублик, ретривер</figcaption></figure>
+        <figure class="tile reveal" style="--bg:#8FAE8B"><svg style="--fur:#2E2A28;--ear:#1F1B16;--spot:#2E2A28" viewBox="0 0 200 200"><use href="#dog-head"/></svg><figcaption>Граф, лабрадор</figcaption></figure>
+        <figure class="tile reveal" style="--bg:#F2B84B"><svg style="--fur:#FFFFFF;--ear:#E7A86B;--spot:#E7A86B" viewBox="0 0 200 200"><use href="#dog-head"/></svg><figcaption>Ліля, джек-рассел</figcaption></figure>
+        <figure class="tile tile--wide reveal" style="--bg:#6F8FC9"><svg style="--fur:#C47A3C;--ear:#7A4520;--spot:#1F1B16;--collar:#F2B84B" viewBox="0 0 240 260"><use href="#dog-sit"/></svg><figcaption>Рекс, вівчарка</figcaption></figure>
+        <figure class="tile reveal" style="--bg:#E86A72"><svg style="--fur:#D9D3CC;--ear:#9C948B;--spot:#D9D3CC" viewBox="0 0 200 200"><use href="#dog-head"/></svg><figcaption>Хмаринка, шнауцер</figcaption></figure>
+        <a href="#booking" class="tile tile--cta reveal" style="--bg:#1F1B16"><span>Тут може бути<br>ваш пес</span><b>Записатися →</b></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- REVIEWS -->
+  <section class="section section--tint" id="reviews">
+    <div class="container">
+      <div class="section__head reveal">
+        <p class="eyebrow">Відгуки</p>
+        <h2>Що кажуть власники</h2>
+        <p class="demo-note">Приклад відгуків для демо: замініть на справжні відгуки клієнтів.</p>
+      </div>
+      <div class="slider reveal">
+        <div class="slider__track">
+          <blockquote class="review">
+            <p>«Бублик раніше боявся грумерів до тремтіння. Після першого візиту до Олени сам тягне мене до дверей студії. Це магія!»</p>
+            <footer><b>Ірина</b> · власниця Бублика</footer>
+          </blockquote>
+          <blockquote class="review">
+            <p>«Залишали Рекса на два тижні перетримки. Щовечора отримували відео — він, здається, навіть не помітив, що ми поїхали.»</p>
+            <footer><b>Дмитро</b> · власник Рекса</footer>
+          </blockquote>
+          <blockquote class="review">
+            <p>«За курс з Андрієм наша Ліля навчилася ходити без повідка і не кидатися на велосипедистів. Рекомендую всім сусідам.»</p>
+            <footer><b>Катерина</b> · власниця Лілі</footer>
+          </blockquote>
+        </div>
+        <div class="slider__nav">
+          <button class="slider__btn" data-dir="-1" aria-label="Попередній відгук">←</button>
+          <div class="slider__dots"></div>
+          <button class="slider__btn" data-dir="1" aria-label="Наступний відгук">→</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section" id="faq">
+    <div class="container container--narrow">
+      <div class="section__head reveal">
+        <p class="eyebrow">Питання</p>
+        <h2>Часті запитання</h2>
+      </div>
+      <div class="faq reveal">
+        <details><summary>Які щеплення потрібні?</summary><p>Комплексне щеплення та сказ, зроблені не пізніше ніж 12 місяців тому, а також обробка від бліх і кліщів. Ветпаспорт беремо з собою на перший візит.</p></details>
+        <details><summary>Чи приймаєте ви агресивних собак?</summary><p>Так, після індивідуальної консультації з кінологом. Для таких гостей є окремий графік і зона, щоб усім було комфортно та безпечно.</p></details>
+        <details><summary>Що, якщо пес захворіє?</summary><p>Ми співпрацюємо з цілодобовою ветклінікою за 5 хвилин від студії. Одразу телефонуємо вам і діємо за погодженим планом.</p></details>
+        <details><summary>Чи можна принести свій корм та іграшки?</summary><p>Звісно! Ми навіть радимо це робити — знайомі речі допомагають адаптуватися швидше.</p></details>
+        <details><summary>Як скасувати або перенести запис?</summary><p>Безкоштовно — не пізніше ніж за 24 години. Напишіть нам у Telegram або зателефонуйте.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- BOOKING -->
+  <section class="section section--accent" id="booking">
+    <div class="container booking">
+      <div class="booking__text reveal">
+        <p class="eyebrow eyebrow--light">Запис</p>
+        <h2>Перший візит — безкоштовно</h2>
+        <p>Залиште заявку, і ми передзвонимо протягом 15 хвилин у робочий час, щоб підібрати зручний день.</p>
+        <svg class="booking__dog" style="--fur:#FBF6EE;--ear:#F2B84B;--spot:#FBF6EE;--collar:#1F1B16" viewBox="0 0 240 260" aria-hidden="true"><use href="#dog-sit"/></svg>
+      </div>
+      <form class="form card reveal" id="booking-form" novalidate>
+        <div class="form__row">
+          <label>Ваше ім'я<input name="name" type="text" autocomplete="name" placeholder="Олена" required></label>
+          <label>Телефон<input name="phone" type="tel" autocomplete="tel" placeholder="+380 __ ___ __ __" required></label>
+        </div>
+        <div class="form__row">
+          <label>Кличка собаки<input name="dog" type="text" placeholder="Бублик" required></label>
+          <label>Розмір
+            <select name="size">
+              <option>Малий (до 10 кг)</option>
+              <option selected>Середній (10–25 кг)</option>
+              <option>Великий (25+ кг)</option>
+            </select>
+          </label>
+        </div>
+        <label>Послуга
+          <select name="service">
+            <option>Грумінг</option>
+            <option>Денний садочок</option>
+            <option>Перетримка</option>
+            <option>Дресирування</option>
+            <option>Вигул</option>
+            <option>Зоотаксі</option>
+            <option>Пакет «Охайний»</option>
+            <option>Пакет «Активний»</option>
+            <option>Пакет «Вихований»</option>
+          </select>
+        </label>
+        <label>Бажана дата<input name="date" type="date"></label>
+        <label>Коментар<textarea name="comment" rows="3" placeholder="Характер, особливості, побажання"></textarea></label>
+        <label class="check"><input type="checkbox" name="agree" required> Погоджуюся на обробку персональних даних</label>
+        <button class="btn btn--dark btn--block" type="submit">Надіслати заявку</button>
+        <p class="form__msg" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- CONTACTS -->
+  <section class="section" id="contacts">
+    <div class="container contacts">
+      <div class="reveal">
+        <p class="eyebrow">Контакти</p>
+        <h2>Чекаємо в гості</h2>
+        <ul class="contacts__list">
+          <li><span>Адреса</span><b data-address>Київ, вул. Собача Стежка, 12</b></li>
+          <li><span>Телефон</span><a href="tel:+380670000000" data-phone-link><b data-phone>+38 (067) 000-00-00</b></a></li>
+          <li><span>Графік</span><b>Пн–Нд, 8:00–21:00</b></li>
+          <li><span>Пошта</span><a href="mailto:hello@example.com" data-email-link><b data-email>hello@example.com</b></a></li>
+        </ul>
+        <div class="socials">
+          <a href="#" aria-label="Instagram">Instagram</a>
+          <a href="#" aria-label="Telegram">Telegram</a>
+          <a href="#" aria-label="Facebook">Facebook</a>
+        </div>
+      </div>
+      <div class="map reveal" aria-label="Схема проїзду">
+        <svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice">
+          <rect width="400" height="300" fill="#EFE6D6"/>
+          <path d="M0 80 H400 M0 200 H400 M90 0 V300 M260 0 V300" stroke="#FBF6EE" stroke-width="18"/>
+          <path d="M0 140 Q200 110 400 160" stroke="#FBF6EE" stroke-width="10" fill="none"/>
+          <rect x="110" y="98" width="130" height="84" rx="10" fill="#DCE8D9"/>
+          <circle cx="150" cy="140" r="14" fill="#B9D0B4"/><circle cx="195" cy="125" r="18" fill="#B9D0B4"/><circle cx="210" cy="160" r="12" fill="#B9D0B4"/>
+          <rect x="280" y="220" width="100" height="60" rx="10" fill="#E5DAC6"/>
+          <rect x="10" y="220" width="64" height="60" rx="10" fill="#E5DAC6"/>
+          <g class="map__pin"><path d="M260 70 c-18 0 -30 13 -30 29 c0 22 30 51 30 51 s30 -29 30 -51 c0 -16 -12 -29 -30 -29z" fill="#E2683C"/><g fill="#FBF6EE" transform="translate(246 84) scale(.44)"><use href="#paw" width="64" height="64"/></g></g>
+        </svg>
+        <a class="map__link" href="https://maps.google.com/?q=Київ" target="_blank" rel="noopener">Відкрити в Google Maps ↗</a>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="container footer__inner">
+    <a href="#top" class="logo logo--light"><svg class="logo__paw"><use href="#paw"/></svg><span data-brand>Хвіст Трубою</span></a>
+    <p class="demo-note demo-note--light">Демо-шаблон: назва, люди, відгуки й цифри вигадані, замініть на дані бізнесу.</p>
+    <p>© <span data-year>2026</span> <span data-brand>Хвіст Трубою</span>. Зроблено з любов'ю до собак.</p>
+    <a href="#top" class="footer__up">Нагору ↑</a>
+  </div>
+</footer>
+
+<a href="#booking" class="floating-cta" aria-label="Записатися">
+  <svg><use href="#paw"/></svg><span>Записатися</span>
+</a>
+
+<script src="script.js"></script>
+</body>
+</html>
