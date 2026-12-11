@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Симулятор нагрівача тютюну</title>
+<meta name="claude:search" content="Браузерна гра-симулятор пристрою для нагрівання тютюнових стіків: вставляєш стік, нагріваєш, робиш затяжки утримуючи кнопку, заряджаєш і чистиш холдер, купуєш пачки та стежиш за грошима, тягою і здоров'ям. Нічна кімната з пристроєм у центрі, хмарки пари, звуки вібрації. Є режим «Спробувати кинути» з міні-челенджем.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e8efed,#0f1c1b);--panel:light-dark(#ffffff,#172826);--ink:light-dark(#10201e,#e9f2ef);--mute:light-dark(#4d6461,#93aba6);--line:light-dark(#cfdcd9,#284340);--acc:#ff6b5a;--teal:#1f8a7a;--gold:#f2b84b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{max-width:1240px;margin:0 auto;padding:18px 16px 8px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+h1{font:800 clamp(26px,4.4vw,44px)/1.05 Unbounded,system-ui,sans-serif;margin:0}
+.warn{font-size:13px;color:var(--mute);max-width:520px}
+main{max-width:1240px;margin:0 auto;padding:8px 16px 32px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;border-radius:22px;overflow:hidden;background:#0b1514;aspect-ratio:4/5;max-height:78vh;width:100%;justify-self:center}
+#stage svg,#fx{position:absolute;inset:0;width:100%;height:100%}
+#fx{pointer-events:none}
+#hud{position:absolute;left:14px;right:14px;top:12px;display:flex;justify-content:space-between;gap:10px;color:#e9f2ef;font-weight:800;font-size:15px;text-shadow:0 1px 4px #0008;pointer-events:none}
+#msg{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:#0d1918e6;color:#fff;border:1px solid #ffffff22;padding:9px 16px;border-radius:999px;font-weight:600;font-size:15px;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;transition:opacity .3s}
+.shake{animation:sh .45s}
+@keyframes sh{20%{transform:translate(-6px,2px)}40%{transform:translate(6px,-3px)}60%{transform:translate(-4px,3px)}80%{transform:translate(3px,-1px)}}
+@media(prefers-reduced-motion:reduce){.shake{animation:none}}
+aside{display:grid;gap:14px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card h2{font:600 17px/1.2 Unbounded,system-ui,sans-serif;margin:0 0 12px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.bar b{font-weight:600;color:var(--mute)}
+.track{height:10px;border-radius:9px;background:var(--line);overflow:hidden}
+.fill{height:100%;border-radius:9px;transition:width .25s}
+.bar span{text-align:end;font-variant-numeric:tabular-nums;font-weight:800}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.nums div{background:var(--bg);border-radius:12px;padding:8px 10px}
+.nums small{display:block;color:var(--mute);font-size:13px}
+.nums strong{font:800 20px/1.2 Unbounded,system-ui,sans-serif}
+button{font:700 16px/1.2 Manrope,system-ui,sans-serif;min-height:46px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;width:100%;min-height:64px;font-size:19px}
+button.main.hold{background:var(--teal);border-color:var(--teal)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+select{font:600 16px Manrope,system-ui,sans-serif;min-height:46px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;width:100%}
+.hint{font-size:14px;color:var(--mute);margin:10px 0 0}
+#quit{position:absolute;inset:0;background:#0b1514ee;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:#fff}
+#quit.on{display:flex}
+#quit h3{font:800 24px/1.1 Unbounded,system-ui,sans-serif;margin:0}
+#qbtns{position:relative;width:100%;height:46%}
+#qbtns button{position:absolute;background:var(--gold);border:0;color:#1b1406;white-space:nowrap}
+#over{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#0b1514f2;color:#fff;text-align:center}
+#over.on{display:flex}
+#over h3{font:800 26px/1.1 Unbounded,system-ui,sans-serif;margin:0}
+#over p{max-width:340px;margin:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Стік-симулятор</h1>
+  <p class="warn">Гра-симулятор нагрівача тютюну. Нагрівання тютюну шкодить здоров'ю та викликає залежність — тут можна «покурити» без шкоди і спробувати кинути.</p>
+</header>
+<main>
+  <section id="stage" aria-label="Сцена гри">
+    <svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="lamp" cx="78%" cy="8%" r="80%"><stop offset="0" stop-color="#ffcf8a" stop-opacity=".55"/><stop offset=".45" stop-color="#ff8f6a" stop-opacity=".12"/><stop offset="1" stop-color="#0b1514" stop-opacity="0"/></radialGradient>
+        <linearGradient id="table" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a2a"/><stop offset="1" stop-color="#2a1a13"/></linearGradient>
+        <linearGradient id="pearl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#cfd6d8"/><stop offset=".35" stop-color="#f6f8f8"/><stop offset="1" stop-color="#aab3b6"/></linearGradient>
+        <linearGradient id="hold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#9aa4a8"/><stop offset=".4" stop-color="#eef1f2"/><stop offset="1" stop-color="#7d878b"/></linearGradient>
+        <linearGradient id="pack" x1="0" y1="0" x2="1" y2="0"><stop id="pkStop" offset="0" stop-color="#c98a3a"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient>
+      </defs>
+      <rect width="400" height="500" fill="#0f1d1c"/>
+      <!-- window -->
+      <rect x="28" y="40" width="150" height="190" rx="6" fill="#0a1222" stroke="#2b3b3a" stroke-width="6"/>
+      <g id="city" fill="#ffd27a" opacity=".85"></g>
+      <circle cx="140" cy="78" r="14" fill="#f3efd8"/><circle cx="146" cy="73" r="13" fill="#0a1222"/>
+      <line x1="103" y1="40" x2="103" y2="230" stroke="#2b3b3a" stroke-width="5"/>
+      <line x1="28" y1="135" x2="178" y2="135" stroke="#2b3b3a" stroke-width="5"/>
+      <rect width="400" height="500" fill="url(#lamp)"/>
+      <!-- lamp -->
+      <path d="M300 0 L300 38" stroke="#333" stroke-width="2"/>
+      <path d="M272 70 Q300 30 328 70 Z" fill="#ff8f6a"/>
+      <ellipse cx="300" cy="72" rx="12" ry="5" fill="#ffe2a8"/>
+      <!-- table -->
+      <rect x="0" y="330" width="400" height="170" fill="url(#table)"/>
+      <rect x="0" y="330" width="400" height="6" fill="#7a5238"/>
+      <!-- pack -->
+      <g id="packG" transform="translate(290 300)">
+        <ellipse cx="38" cy="98" rx="46" ry="8" fill="#000" opacity=".35"/>
+        <rect x="0" y="0" width="76" height="96" rx="6" fill="url(#pack)"/>
+        <rect x="0" y="0" width="76" height="22" rx="6" fill="#fff" opacity=".22"/>
+        <rect x="8" y="58" width="60" height="30" rx="3" fill="#fff" opacity=".9"/>
+        <text x="38" y="78" text-anchor="middle" font-family="Manrope" font-weight="800" font-size="9" fill="#222">ШКОДИТЬ</text>
+        <text id="packN" x="38" y="44" text-anchor="middle" font-family="Unbounded" font-weight="800" font-size="20" fill="#fff">20</text>
+      </g>
+      <!-- charger -->
+      <g id="charger" transform="translate(70 196)">
+        <ellipse cx="52" cy="232" rx="62" ry="10" fill="#000" opacity=".35"/>
+        <rect x="0" y="0" width="104" height="228" rx="30" fill="url(#pearl)"/>
+        <rect x="18" y="18" width="34" height="196" rx="17" fill="#3a4245"/>
+        <circle cx="78" cy="40" r="7" fill="#c9d0d2" stroke="#9aa3a6"/>
+        <rect id="chgLed" x="74" y="64" width="8" height="40" rx="4" fill="#333"/>
+        <rect id="chgFill" x="74" y="104" width="8" height="0" rx="4" fill="#5fe3c4"/>
+        <circle id="plug" cx="52" cy="226" r="0" fill="#333"/>
+      </g>
+      <path id="cable" d="M122 424 C 150 480, 220 470, 260 500" stroke="#ddd" stroke-width="5" fill="none" opacity="0"/>
+      <!-- holder -->
+      <g id="holderG">
+        <g id="holder">
+          <rect id="stickTip" x="-6" y="-40" width="24" height="42" rx="3" fill="#f2b84b"/>
+          <rect x="-6" y="-40" width="24" height="10" rx="3" fill="#fff" opacity=".5"/>
+          <rect x="-8" y="0" width="28" height="190" rx="14" fill="url(#hold)"/>
+          <rect x="-8" y="0" width="28" height="12" rx="6" fill="#d9dee0"/>
+          <rect id="hLed" x="3" y="70" width="6" height="24" rx="3" fill="#2c3336"/>
+        </g>
+      </g>
+    </svg>
+    <canvas id="fx"></canvas>
+    <div id="hud"><span id="clock">День 1 · 08:00</span><span id="money">500 ₴</span></div>
+    <div id="msg">Дістань холдер із зарядки</div>
+    <div id="quit">
+      <h3>Спроба кинути</h3>
+      <p>Тяга росте. Тисни на корисні звички, поки вони не зникли. Протримайся <b id="qt">40</b> с.</p>
+      <div class="track" style="width:80%;height:14px"><div id="qbar" class="fill" style="background:var(--acc);width:0"></div></div>
+      <div id="qbtns"></div>
+    </div>
+    <div id="over"><h3 id="ovT"></h3><p id="ovP"></p><button id="ovB" class="main" style="max-width:280px">Далі</button></div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <button id="act" class="main">Дістати холдер</button>
+      <p class="hint" id="hint">Утримуй кнопку (або пробіл), щоб затягнутися. Не тримай надто довго — закашляєшся.</p>
+      <div class="bar"><b>Легені</b><div class="track"><div id="bLung" class="fill" style="background:var(--teal)"></div></div><span id="vLung">0%</span></div>
+      <div class="bar"><b>Нагрів</b><div class="track"><div id="bHeat" class="fill" style="background:var(--gold)"></div></div><span id="vHeat">—</span></div>
+    </div>
+    <div class="card">
+      <h2>Стан</h2>
+      <div class="bar"><b>Тяга</b><div class="track"><div id="bCrav" class="fill" style="background:var(--acc)"></div></div><span id="vCrav"></span></div>
+      <div class="bar"><b>Здоров'я</b><div class="track"><div id="bHp" class="fill" style="background:#4bbf73"></div></div><span id="vHp"></span></div>
+      <div class="bar"><b>Кейс</b><div class="track"><div id="bChg" class="fill" style="background:#5fe3c4"></div></div><span id="vChg"></span></div>
+      <div class="bar"><b>Бруд</b><div class="track"><div id="bDirt" class="fill" style="background:#8a6a4a"></div></div><span id="vDirt"></span></div>
+      <div class="nums">
+        <div><small>Стіків</small><strong id="nSmoked">0</strong></div>
+        <div><small>Затяжок</small><strong id="nPuffs">0</strong></div>
+        <div><small>Витрачено</small><strong id="nSpent">0 ₴</strong></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Дії</h2>
+      <div class="grid">
+        <button id="bClean">Почистити холдер</button>
+        <button id="bPlug">Зарядити кейс</button>
+        <button id="bWork">Піти на роботу</button>
+        <button id="bQuit">Спробувати кинути</button>
+      </div>
+      <div class="grid">
+        <select id="flavor" aria-label="Смак стіків">
+          <option value="#c98a3a|Класичний тютюн">Класичний тютюн</option>
+          <option value="#2fbf9b|Холодна м'ята">Холодна м'ята</option>
+          <option value="#c2397a|Лісові ягоди">Лісові ягоди</option>
+          <option value="#e8c53a|Лимонний бриз">Лимонний бриз</option>
+        </select>
+        <button id="bBuy">Пачка · 160 ₴</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={money:500,sticks:20,flavor:'#c98a3a',fname:'Класичний тютюн',stickColor:'#c98a3a',case:100,plugged:false,
+  holderIn:true,hCharge:1,phase:'idle',heat:0,puffs:0,left:0,dirt:10,crav:55,hp:100,lung:0,inhaling:false,
+  smoked:0,puffTotal:0,spent:0,min:8*60,day:1,busy:0,quit:null,over:false};
+const MAXP=14,SESSION=50,HEAT=5;
+
+/* city lights */
+$('city').innerHTML=Array.from({length:26},(_,i)=>{const x=34+(i*37)%138,y=150+(i*23)%74;return `<rect x="${x}" y="${y}" width="5" height="7" opacity="${.3+(i%4)*.2}"/>`}).join('');
+
+/* audio */
+let ac=null;
+const audio=()=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.state==='suspended'&&ac.resume()}catch(e){}return ac};
+function tone(f,d,type='sine',v=.15){const a=audio();if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+d)}
+function noise(d,f,v=.2,q=1){const a=audio();if(!a)return null;const b=a.createBuffer(1,a.sampleRate*d,a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=Math.random()*2-1;const s=a.createBufferSource(),fl=a.createBiquadFilter(),g=a.createGain();s.buffer=b;fl.type='bandpass';fl.frequency.value=f;fl.Q.value=q;g.gain.setValueAtTime(v,a.currentTime);g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);s.connect(fl).connect(g).connect(a.destination);s.start();return s}
+const buzz=()=>{tone(110,.35,'sawtooth',.08);setTimeout(()=>tone(110,.25,'sawtooth',.08),420)};
+const click=()=>tone(900,.05,'square',.05);
+const coin=()=>{tone(880,.08,'triangle',.1);setTimeout(()=>tone(1320,.12,'triangle',.1),80)};
+let crackle=null;
+
+/* message */
+let msgT=0;
+function say(t){$('msg').textContent=t;$('msg').style.opacity=1;msgT=4}
+function shake(){const s=$('stage');s.classList.remove('shake');void s.offsetWidth;s.classList.add('shake')}
+
+/* time */
+function addMin(m){S.min+=m;while(S.min>=24*60){S.min-=24*60;S.day++}}
+
+/* vapor particles */
+const cv=$('fx'),cx=cv.getContext('2d');let P=[];
+function fit(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;cx.setTransform(d,0,0,d,0,0)}
+const ro=new ResizeObserver(fit);ro.observe(cv);
+function svgPt(x,y){const svg=document.querySelector('#stage svg'),m=svg.getScreenCTM(),r=cv.getBoundingClientRect();const p=svg.createSVGPoint();p.x=x;p.y=y;const q=p.matrixTransform(m);return [q.x-r.left,q.y-r.top]}
+function puffCloud(amount){const [x,y]=holderTop();for(let i=0;i<Math.round(14+amount*46);i++)P.push({x:x+(Math.random()-.5)*30,y:y+Math.random()*20,vx:(Math.random()-.5)*50-20*amount,vy:-30-Math.random()*70*amount,r:8+Math.random()*16,g:16+Math.random()*30,a:.22+amount*.25,l:1})}
+function wisp(){const [x,y]=holderTop();P.push({x:x+(Math.random()-.5)*6,y,vx:(Math.random()-.5)*8,vy:-20-Math.random()*20,r:2,g:7,a:.12,l:1})}
+function holderTop(){const h=$('holder').getBoundingClientRect(),r=cv.getBoundingClientRect();return [h.left-r.left+h.width/2,h.top-r.top]}
+
+/* holder pose */
+let pose={x:105,y:214,rot:0},target={x:105,y:214,rot:0};
+function setTarget(){
+  if(S.holderIn)target={x:105,y:214,rot:0};
+  else if(S.inhaling)target={x:205,y:60,rot:-12};
+  else target={x:225,y:142,rot:6};
+}
+
+/* actions */
+function primary(){
+  if(S.over||S.quit||S.busy>0)return;
+  audio();click();
+  const ph=S.phase;
+  if(S.holderIn){
+    if(S.hCharge<1){say('Холдер ще заряджається…');return}
+    S.holderIn=false;say('Холдер у руці. Встав стік.');return;
+  }
+  if(ph==='idle'){
+    if(S.hCharge<1){S.holderIn=true;say('Холдер повернуто на зарядку');return}
+    if(S.sticks<=0){say('Стіки закінчились — купи пачку');shake();return}
+    S.sticks--;S.stickColor=S.flavor;S.phase='inserted';say(`Вставлено: ${S.fname}`);return;
+  }
+  if(ph==='inserted'){
+    if(S.dirt>=70&&Math.random()<.5){say('Помилка нагріву! Холдер брудний — почисть');S.err=2;shake();buzz();return}
+    S.phase='heating';S.heat=0;say('Нагрівання… тримай рівно');return;
+  }
+  if(ph==='done'){
+    S.phase='idle';S.hCharge=0;S.dirt=Math.min(100,S.dirt+9);S.smoked++;say('Стік використано. Поклади холдер на зарядку.');return;
+  }
+}
+function startInhale(){
+  if(S.over||S.quit)return;
+  if(S.phase==='ready'||S.phase==='smoking'){
+    audio();if(S.phase==='ready'){S.phase='smoking';S.left=SESSION}
+    S.inhaling=true;S.lung=0;crackle=noise(4,2600,.05,.7);
+  } else primary();
+}
+function endInhale(){
+  if(!S.inhaling)return;S.inhaling=false;
+  try{crackle&&crackle.stop()}catch(e){}crackle=null;
+  if(S.lung<.12){say('Занадто коротко');return}
+  const q=Math.min(S.lung,1)*(S.dirt>50?.6:1);
+  S.puffs++;S.puffTotal++;S.crav=Math.max(0,S.crav-9*q);S.hp=Math.max(0,S.hp-.45*Math.min(S.lung,1));
+  noise(.9,500,.18,.4);puffCloud(Math.min(S.lung,1));
+  say(S.lung>.85?'Глибока затяжка':S.lung>.45?'Нормальна затяжка':'Легка затяжка');
+  S.lung=0;addMin(1);
+  if(S.puffs>=MAXP)finishStick('Затяжки закінчились');
+  if(S.hp<=0)gameOver();
+}
+function cough(){
+  S.inhaling=false;try{crackle&&crackle.stop()}catch(e){}crackle=null;
+  S.lung=0;S.puffs++;S.hp=Math.max(0,S.hp-1);
+  for(let i=0;i<3;i++)setTimeout(()=>noise(.18,350,.35,.6),i*220);
+  shake();say('Кхе-кхе! Занадто довго тримав');puffCloud(.3);
+  if(S.puffs>=MAXP)finishStick('Затяжки закінчились');
+}
+function finishStick(t){S.phase='done';buzz();say(t+'. Дістань стік.')}
+
+/* side buttons */
+$('bClean').onclick=()=>{audio();if(S.phase!=='idle'&&!S.holderIn){say('Спершу дістань стік');return}
+  if(S.dirt<5){say('Вже чисто');return}S.busy=2;S.dirt=0;S.err=0;addMin(5);noise(.6,4000,.06,.5);say('Чистиш холдер паличкою… готово')};
+$('bPlug').onclick=()=>{audio();S.plugged=!S.plugged;click();say(S.plugged?'Кейс на зарядці':'Кейс від\'єднано')};
+$('bWork').onclick=()=>{audio();if(S.phase!=='idle'){say('Спершу докури стік');return}
+  S.money+=420;addMin(8*60);S.crav=Math.min(100,S.crav+45);S.busy=1.5;coin();say('+420 ₴ за зміну. Тяга сильна…');if(S.plugged)S.case=100;S.hCharge=S.holderIn?1:S.hCharge};
+$('bBuy').onclick=()=>{audio();if(S.money<160){say('Не вистачає грошей');shake();return}
+  const[c,n]=$('flavor').value.split('|');S.money-=160;S.spent+=160;S.sticks+=20;S.flavor=c;S.fname=n;coin();addMin(10);say(`Куплено пачку: ${n}`)};
+$('flavor').onchange=()=>{};
+$('bQuit').onclick=()=>{audio();if(S.phase==='smoking'||S.phase==='ready'||S.phase==='heating'){say('Спершу докури або дістань стік');return}startQuit()};
+
+const act=$('act');
+act.addEventListener('pointerdown',e=>{e.preventDefault();try{act.setPointerCapture(e.pointerId)}catch(_){}startInhale()});
+act.addEventListener('pointerup',endInhale);act.addEventListener('pointercancel',endInhale);
+act.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();startInhale()}});
+act.addEventListener('keyup',e=>{if(e.key==='Enter'||e.key===' ')endInhale()});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&document.activeElement.tagName!=='BUTTON'&&document.activeElement.tagName!=='SELECT'){e.preventDefault();startInhale()}});
+addEventListener('keyup',e=>{if(e.code==='Space'&&document.activeElement.tagName!=='BUTTON')endInhale()});
+
+/* quit challenge */
+const HABITS=['Випити води','Прогулянка','Жуйка','Подзвонити другу','10 присідань','Глибокий вдих','Морквина','Музика'];
+function startQuit(){S.quit={t:40,crav:Math.max(40,S.crav),spawn:0};$('quit').classList.add('on');$('qbtns').innerHTML=''}
+function spawnHabit(){const b=document.createElement('button');b.textContent=HABITS[Math.random()*HABITS.length|0];
+  b.style.left=(5+Math.random()*55)+'%';b.style.top=(Math.random()*75)+'%';b.dataset.life=2.2;
+  b.onclick=()=>{S.quit.crav=Math.max(0,S.quit.crav-14);coin();b.remove()};$('qbtns').append(b)}
+function endQuit(win){$('quit').classList.remove('on');S.quit=null;
+  if(win){S.hp=Math.min(100,S.hp+15);S.crav=20;showOver('Ти вистояв!','Тяга відступила. Кожна хвилина без нікотину — це перемога. Здоров\'я +15.','Повернутися',false)}
+  else{S.crav=95;showOver('Зірвався','Не страшно — більшість людей кидає з кількох спроб. Спробуй ще раз, коли будеш готовий.','Повернутися',false)}}
+function showOver(t,p,b,dead){$('ovT').textContent=t;$('ovP').textContent=p;$('ovB').textContent=b;$('over').classList.add('on');S.over=true;S.dead=dead}
+$('ovB').onclick=()=>{$('over').classList.remove('on');S.over=false;if(S.dead)location.reload()};
+function gameOver(){showOver('Здоров\'я на нулі',`За ${S.day} дн. ти використав ${S.smoked} стіків, зробив ${S.puffTotal} затяжок і витратив ${S.spent} ₴. У реальному житті краще не доводити до цього.`,'Почати знову',true)}
+
+/* render */
+const fmt=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0');
+function setBar(k,v,txt){$('b'+k).style.width=Math.max(0,Math.min(100,v))+'%';$('v'+k).textContent=txt??Math.round(v)+'%'}
+function label(){
+  if(S.holderIn)return S.hCharge<1?'Заряджається…':'Дістати холдер';
+  return {idle:S.hCharge<1?'Покласти на зарядку':'Вставити стік',inserted:'Нагріти',heating:'Нагрівання…',ready:'Затягнутися (тримай)',smoking:S.inhaling?'Вдихаєш…':'Затягнутися (тримай)',done:'Дістати стік'}[S.phase];
+}
+function render(){
+  $('clock').textContent=`День ${S.day} · ${fmt(S.min)}`;$('money').textContent=S.money+' ₴';
+  act.textContent=label();act.classList.toggle('hold',S.phase==='ready'||S.phase==='smoking');
+  act.disabled=S.phase==='heating'||(S.holderIn&&S.hCharge<1);
+  setBar('Lung',S.lung*100);
+  setBar('Heat',S.phase==='heating'?S.heat*100:(S.phase==='smoking'||S.phase==='ready')?S.left/SESSION*100:0,
+    S.phase==='heating'?Math.round(S.heat*100)+'%':(S.phase==='smoking'||S.phase==='ready')?(MAXP-S.puffs)+' зат.':'—');
+  $('bLung').style.background=S.lung>.9?'var(--acc)':'var(--teal)';
+  setBar('Crav',S.crav);setBar('Hp',S.hp);setBar('Chg',S.case);setBar('Dirt',S.dirt);
+  $('nSmoked').textContent=S.smoked;$('nPuffs').textContent=S.puffTotal;$('nSpent').textContent=S.spent+' ₴';
+  $('packN').textContent=S.sticks;$("pkStop").setAttribute("stop-color",S.flavor);
+  $('bPlug').textContent=S.plugged?'Від\'єднати кейс':'Зарядити кейс';
+  $('chgFill').setAttribute('height',S.case*.4);$('chgFill').setAttribute('y',104-S.case*.4);
+  $('cable').setAttribute('opacity',S.plugged?1:0);
+  const showStick=S.phase!=='idle'&&!S.holderIn;
+  $('stickTip').style.display=showStick?'':'none';$('stickTip').nextElementSibling.style.display=showStick?'':'none';
+  $('stickTip').setAttribute('fill',S.phase==='done'?'#9a7a5a':S.stickColor);
+  let led='#2c3336';const t=performance.now()/1000;
+  if(S.err>0)led=t%.4<.2?'#ff3b3b':'#2c3336';
+  else if(S.phase==='heating')led=`rgba(255,255,255,${.35+.65*Math.abs(Math.sin(t*4))})`;
+  else if(S.phase==='ready'||S.phase==='smoking')led=S.left<10&&t%.6<.3?'#2c3336':'#fff';
+  else if(S.holderIn&&S.hCharge<1)led=`rgba(95,227,196,${.3+.7*Math.abs(Math.sin(t*3))})`;
+  else if(!S.holderIn&&S.phase==='idle'&&S.hCharge>=1)led='#5fe3c4';
+  $('hLed').setAttribute('fill',led);
+  document.body.style.filter=S.crav>85&&!S.quit?`saturate(${1-(S.crav-85)/30})`:'';
+}
+
+/* loop */
+let last=performance.now(),acc=0;
+function loop(now){
+  const dt=Math.min(.1,(now-last)/1000);last=now;
+  if(!S.over){
+    if(S.busy>0)S.busy-=dt;
+    if(S.err>0)S.err-=dt;
+    acc+=dt;if(acc>=2){acc=0;addMin(1)}
+    if(!S.quit)S.crav=Math.min(100,S.crav+dt*1.1);
+    if(S.plugged)S.case=Math.min(100,S.case+dt*6);
+    if(S.holderIn&&S.hCharge<1){if(S.case>0){S.hCharge=Math.min(1,S.hCharge+dt/4);S.case=Math.max(0,S.case-dt*1.4);if(S.hCharge>=1){tone(660,.1);say('Холдер заряджено')}}else if(Math.random()<dt)say('Кейс розряджений — підключи зарядку')}
+    if(S.phase==='heating'){S.heat+=dt/HEAT;if(S.heat>=1){S.phase='ready';S.puffs=0;S.left=SESSION;buzz();say('Вібрація! Можна затягуватись')}}
+    if(S.phase==='smoking'||S.phase==='ready'){S.left-=dt;if(Math.random()<dt*4)wisp();if(S.left<=0)finishStick('Час сесії вийшов')}
+    if(S.inhaling){S.lung+=dt/2.2;if(S.lung>1.12)cough()}
+    if(S.quit){const q=S.quit;q.t-=dt;q.crav=Math.min(100,q.crav+dt*(4+ (40-q.t)*.12));q.spawn-=dt;
+      if(q.spawn<=0){spawnHabit();q.spawn=.7+Math.random()*.6}
+      for(const b of [...$('qbtns').children]){b.dataset.life-=dt;if(b.dataset.life<=0)b.remove()}
+      $('qt').textContent=Math.ceil(q.t);$('qbar').style.width=q.crav+'%';S.crav=q.crav;
+      if(q.crav>=100)endQuit(false);else if(q.t<=0)endQuit(true)}
+    if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=.55}
+  }
+  setTarget();const k=Math.min(1,dt*8);
+  pose.x+=(target.x-pose.x)*k;pose.y+=(target.y-pose.y)*k;pose.rot+=(target.rot-pose.rot)*k;
+  const tr=S.inhaling?Math.sin(now/40)*.6:0;
+  $('holderG').setAttribute('transform',`translate(${pose.x+tr} ${pose.y}) rotate(${pose.rot} 6 95)`);
+  render();
+  cx.clearRect(0,0,cv.width,cv.height);
+  P=P.filter(p=>p.l>0);
+  for(const p of P){p.l-=dt*.45;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy*=.99;p.r+=p.g*dt;
+    cx.globalAlpha=Math.max(0,p.a*p.l);cx.fillStyle='#eef4f3';cx.beginPath();cx.arc(p.x,p.y,p.r,0,7);cx.fill()}
+  cx.globalAlpha=1;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
