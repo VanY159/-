@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Діоптриметр</title>
+<meta name="claude:search" content="Веб-діоптриметр: вимірює силу лінзи окулярів камерою телефона за тим, як лінза збільшує або зменшує сітку точок на екрані. Показує сферу, циліндр і вісь, має режим живої камери, фото-режим і екран із сіткою для ноутбука. Схоже на лінзметр або фокометр оптика.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f2ee,#0e1112);--panel:light-dark(#ffffff,#181d1f);--ink:light-dark(#121516,#eef0ec);--mute:light-dark(#5b6266,#9aa3a6);--line:light-dark(#dcdcd6,#2a3134);--acc:#ffcc1f;--accInk:#141414;--bad:#e5484d;--ok:#2fb36d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px;max-width:1100px;margin:0 auto}
+h1{font:700 32px/1.05 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em}
+h1 b{color:var(--acc);-webkit-text-stroke:0}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:0 16px;min-height:44px;font:600 15px Barlow,sans-serif;cursor:pointer}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{max-width:1100px;margin:0 auto;padding:0 16px 40px}
+[hidden]{display:none!important}
+.grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:800px){.grid{grid-template-columns:minmax(0,1fr)}}
+.view{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:3/4;max-height:70vh;width:100%;display:grid;place-items:center}
+.view canvas{width:100%;height:100%;object-fit:contain;display:block}
+.view .msg{position:absolute;inset:auto 12px 12px 12px;color:#fff;background:rgba(0,0,0,.6);padding:8px 12px;border-radius:10px;font-size:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.rx{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.rx div{background:var(--bg);border-radius:10px;padding:10px 12px}
+.rx small{display:block;color:var(--mute);font-size:13px}
+.rx strong{font:700 clamp(30px,7vw,46px)/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+.rx .raw{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.stat{font-size:14px;color:var(--mute);margin:0 0 12px;font-variant-numeric:tabular-nums}
+.step{border-left:4px solid var(--acc);padding:6px 0 6px 12px;margin:0 0 14px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 15px Barlow,sans-serif;cursor:pointer}
+.btn.main{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,nav button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mute);margin-bottom:12px}
+label.f span{display:flex;justify-content:space-between}
+label.f b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=number]{font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
+.file{position:relative;overflow:hidden;display:inline-flex;align-items:center}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.note{font-size:13px;color:var(--mute)}
+#pat{position:fixed;inset:0;background:#fff;z-index:20;display:none}
+#pat.on{display:block}
+#pat canvas{width:100%;height:100%;display:block}
+#pat p{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);margin:0;color:#777;font-size:13px;background:#fff;padding:2px 10px}
+.prev{width:100%;aspect-ratio:2;background:#fff;border-radius:10px;border:1px solid var(--line);display:block;margin-bottom:12px}
+.how{max-width:70ch}
+.how h2{font:700 30px/1.1 "Barlow Condensed",sans-serif;margin:24px 0 8px}
+.how ol{padding-left:20px}.how li{margin-bottom:8px}
+.formula{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:600 18px/1.4 "Barlow Condensed",sans-serif}
+.warn{background:light-dark(#fff4cc,#2b2510);border-radius:10px;padding:12px 14px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Діопт<b>ри</b>метр</h1>
+  <nav role="tablist">
+    <button role="tab" data-t="measure" aria-selected="true">Вимір</button>
+    <button role="tab" data-t="pattern" aria-selected="false">Сітка</button>
+    <button role="tab" data-t="how" aria-selected="false">Як це працює</button>
+  </nav>
+</header>
+<main>
+<section id="measure">
+  <div class="grid">
+    <div class="view"><canvas id="cv" width="600" height="800"></canvas><div class="msg" id="msg">Запускаю камеру…</div></div>
+    <div class="panel">
+      <p class="step" id="step">Крок 1. Відкрийте вкладку «Сітка» на ноутбуці та наведіть телефон на екран.</p>
+      <div class="rx">
+        <div><small>SPH (сфера)</small><strong id="sph">—</strong><div class="raw" id="sphR">&nbsp;</div></div>
+        <div><small>CYL (циліндр)</small><strong id="cyl">—</strong><div class="raw" id="cylR">&nbsp;</div></div>
+        <div><small>AXIS (вісь)</small><strong id="axs">—</strong><div class="raw" id="axsR">&nbsp;</div></div>
+      </div>
+      <p class="stat" id="stat">Точок у колі: 0</p>
+      <div class="row" id="liveBtns">
+        <button class="btn main" id="refBtn">Зняти еталон без окуляра</button>
+        <button class="btn" id="resetBtn">Скинути</button>
+      </div>
+      <div class="row" id="photoBtns" hidden>
+        <label class="btn main file">1. Фото без окуляра<input type="file" accept="image/*" capture="environment" id="ph0"></label>
+        <label class="btn file">2. Фото з окуляром<input type="file" accept="image/*" capture="environment" id="ph1"></label>
+      </div>
+      <label class="f"><span>Відстань телефон → екран (L), см <b id="halfL">лінза на 20 см</b></span><input type="number" id="L" value="40" min="15" max="150" step="1" inputmode="decimal"></label>
+      <label class="f"><span>Розмір кола аналізу <b id="roiV">16%</b></span><input type="range" id="roi" min="8" max="45" value="16"></label>
+      <label class="f" id="zoomBox" hidden><span>Зум камери <b id="zoomV">1×</b></span><input type="range" id="zoom" min="1" max="1" step="0.1" value="1"></label>
+      <p class="note">Телефон має стояти нерухомо (на підставці) і для еталона, і для виміру. Окуляр тримайте посередині, дужками до екрана, оправу рівно горизонтально. Лінза має повністю закривати жовте коло.</p>
+    </div>
+  </div>
+</section>
+
+<section id="pattern" hidden>
+  <div class="grid">
+    <div class="panel">
+      <p class="step">Відкрийте цю вкладку на ноутбуці або другому телефоні й увімкніть сітку на весь екран. Яскравість екрана на максимум.</p>
+      <canvas class="prev" id="prev" width="600" height="300"></canvas>
+      <label class="f"><span>Крок між точками, px <b id="spV">40</b></span><input type="range" id="sp" min="16" max="90" value="40"></label>
+      <div class="row"><button class="btn main" id="patBtn">Показати сітку на весь екран</button></div>
+      <p class="note">Якщо камера бачить точки дрібними або злитими, збільште крок. Якщо в колі менше ніж 25 точок, зменште крок або збільште зум.</p>
+    </div>
+    <div class="panel how">
+      <h2 style="margin-top:0">Схема</h2>
+      <svg viewBox="-14 0 414 130" width="100%" role="img" aria-label="Телефон, окуляр посередині, екран із сіткою">
+        <rect x="10" y="35" width="26" height="60" rx="5" fill="none" stroke="currentColor" stroke-width="3"/>
+        <circle cx="30" cy="48" r="4" fill="currentColor"/>
+        <ellipse cx="200" cy="65" rx="10" ry="34" fill="#ffcc1f" opacity=".7" stroke="currentColor" stroke-width="2"/>
+        <rect x="362" y="10" width="14" height="110" fill="none" stroke="currentColor" stroke-width="3"/>
+        <path d="M40 112 H196 M204 112 H358" stroke="currentColor" stroke-width="1.5"/>
+        <text x="118" y="128" text-anchor="middle" font-size="13" fill="currentColor">L / 2</text>
+        <text x="282" y="128" text-anchor="middle" font-size="13" fill="currentColor">L / 2</text>
+        <text x="23" y="25" text-anchor="middle" font-size="13" fill="currentColor">телефон</text>
+        <text x="200" y="20" text-anchor="middle" font-size="13" fill="currentColor">окуляр</text>
+        <text x="369" y="7" text-anchor="end" font-size="13" fill="currentColor">сітка</text>
+        <path d="M34 48 L360 30 M34 48 L360 100" stroke="currentColor" stroke-dasharray="4 4" opacity=".4"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section id="how" hidden>
+  <div class="how">
+    <h2>Діоптрію рахуємо за тим, у скільки разів лінза збільшує сітку</h2>
+    <p>Плюсова лінза збільшує точки, мінусова зменшує. Спершу камера запам'ятовує крок сітки без окуляра (еталон). Потім ви ставите лінзу посередині між телефоном і екраном, і застосунок порівнює крок точок усередині кола з еталоном.</p>
+    <div class="formula">P = (1 − 1/M) · L / (a · b), а при a = b = L/2: P = 4 · (1 − 1/M) / L</div>
+    <p>M — збільшення, L — відстань телефон → екран у метрах, a і b — відстані від лінзи до телефона і до екрана. Коли лінза рівно посередині, похибка в її положенні майже не впливає на результат, тож важлива тільки L.</p>
+    <p><b>Астигматизм.</b> Сітка точок через циліндричну лінзу розтягується сильніше в одному напрямку. Застосунок шукає, як деформувалися дві сусідні осі сітки, і розкладає деформацію на два головні збільшення (M₁, M₂) та кут. Звідси сфера, циліндр (у мінус-нотації) і вісь за шкалою TABO, якщо окуляр тримати дужками до екрана.</p>
+    <h2>Порядок виміру</h2>
+    <ol>
+      <li>На ноутбуці відкрийте «Сітка» → на весь екран.</li>
+      <li>Поставте телефон на підставку навпроти екрана, на відстані L (за замовчуванням 40 см). Виміряйте L рулеткою від камери до екрана.</li>
+      <li>Без окуляра натисніть «Зняти еталон».</li>
+      <li>Тримайте лінзу посередині (L/2), дужками до екрана, оправу горизонтально. Жовте коло має бути цілком усередині лінзи.</li>
+      <li>Зачекайте 2–3 секунди, поки показ стабілізується. Те саме зробіть для другої лінзи.</li>
+    </ol>
+    <p class="warn">Прототип, не медичний прилад. Очікувана точність ±0.25–0.5 D. Для замовлення окулярів перевіряйте результат на лінзметрі в оптиці. Якщо лінза прогресивна або бі-фокальна, результат залежить від того, яка її зона потрапила в коло.</p>
+  </div>
+</section>
+</main>
+<div id="pat"><canvas id="patCv"></canvas><p>Торкніться, щоб закрити</p></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b));
+  document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== b.dataset.t);
+  if (b.dataset.t === 'pattern') drawPattern($('prev'), 0);
+}));
+
+/* ---------- dot pattern ---------- */
+function drawPattern(cv, full) {
+  const sp = +$('sp').value, dpr = full ? (window.devicePixelRatio || 1) : 1;
+  const w = full ? innerWidth : cv.clientWidth || 600, h = full ? innerHeight : (cv.clientHeight || 300);
+  cv.width = w * dpr; cv.height = h * dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); c.fillStyle = '#000';
+  const s = full ? sp : sp / 2, r = s * 0.27;
+  const x0 = (w / 2) % s, y0 = (h / 2) % s;
+  for (let y = y0; y < h; y += s) for (let x = x0; x < w; x += s) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+}
+$('sp').addEventListener('input', () => { $('spV').textContent = $('sp').value; drawPattern($('prev'), 0); });
+$('patBtn').addEventListener('click', async () => {
+  const p = $('pat'); p.classList.add('on'); drawPattern($('patCv'), 1);
+  try { await p.requestFullscreen(); } catch (e) {}
+  setTimeout(() => drawPattern($('patCv'), 1), 300);
+});
+$('pat').addEventListener('click', () => { $('pat').classList.remove('on'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
+addEventListener('resize', () => { if ($('pat').classList.contains('on')) drawPattern($('patCv'), 1); });
+
+/* ---------- image analysis ---------- */
+const work = document.createElement('canvas');
+const wctx = work.getContext('2d', { willReadFrequently: true });
+
+// find dark round dots inside a centred circle. returns points in source pixels
+function detect(src, sw, sh, roiFrac) {
+  const roiPx = Math.round(Math.min(sw, sh) * roiFrac);
+  const S = Math.min(roiPx, 420), k = S / roiPx;
+  work.width = S; work.height = S;
+  wctx.drawImage(src, (sw - roiPx) / 2, (sh - roiPx) / 2, roiPx, roiPx, 0, 0, S, S);
+  const d = wctx.getImageData(0, 0, S, S).data, n = S * S;
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  // integral image for local mean
+  const W = S + 1, I = new Float64Array(W * W);
+  for (let y = 0; y < S; y++) { let row = 0; for (let x = 0; x < S; x++) { row += g[y * S + x]; I[(y + 1) * W + x + 1] = I[y * W + x + 1] + row; } }
+  const r = Math.max(5, Math.round(S / 14));
+  const mean = new Float32Array(n), dark = new Uint8Array(n);
+  const R = S / 2, R2 = (R - 2) * (R - 2);
+  for (let y = 0; y < S; y++) {
+    const y1 = Math.max(0, y - r), y2 = Math.min(S, y + r + 1);
+    for (let x = 0; x < S; x++) {
+      const x1 = Math.max(0, x - r), x2 = Math.min(S, x + r + 1);
+      const m = (I[y2 * W + x2] - I[y1 * W + x2] - I[y2 * W + x1] + I[y1 * W + x1]) / ((y2 - y1) * (x2 - x1));
+      const i = y * S + x; mean[i] = m;
+      const dx = x - R, dy = y - R;
+      dark[i] = (dx * dx + dy * dy < R2 && g[i] < m * 0.8 && m - g[i] > 10) ? 1 : 0;
+    }
+  }
+  // connected components
+  const lab = new Int32Array(n), stack = new Int32Array(n), comps = [];
+  let id = 0;
+  for (let i = 0; i < n; i++) {
+    if (!dark[i] || lab[i]) continue;
+    id++; let sp = 0; stack[sp++] = i; lab[i] = id;
+    let a = 0, sx = 0, sy = 0, sw2 = 0, minx = S, maxx = 0, miny = S, maxy = 0, edge = false;
+    while (sp) {
+      const p = stack[--sp], x = p % S, y = (p / S) | 0, wgt = mean[p] - g[p];
+      a++; sx += x * wgt; sy += y * wgt; sw2 += wgt;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      const dx = x - R, dy = y - R; if (dx * dx + dy * dy > (R - 4) * (R - 4)) edge = true;
+      if (x > 0 && dark[p - 1] && !lab[p - 1]) { lab[p - 1] = id; stack[sp++] = p - 1; }
+      if (x < S - 1 && dark[p + 1] && !lab[p + 1]) { lab[p + 1] = id; stack[sp++] = p + 1; }
+      if (y > 0 && dark[p - S] && !lab[p - S]) { lab[p - S] = id; stack[sp++] = p - S; }
+      if (y < S - 1 && dark[p + S] && !lab[p + S]) { lab[p + S] = id; stack[sp++] = p + S; }
+    }
+    const bw = maxx - minx + 1, bh = maxy - miny + 1;
+    if (edge || a < 5 || a > n / 40 || Math.max(bw, bh) / Math.min(bw, bh) > 2.5 || a / (bw * bh) < 0.4) continue;
+    comps.push({ x: sx / sw2, y: sy / sw2, a });
+  }
+  if (comps.length > 3) {
+    const med = comps.map(c => c.a).sort((p, q) => p - q)[comps.length >> 1];
+    for (let i = comps.length - 1; i >= 0; i--) if (comps[i].a < med * 0.35 || comps[i].a > med * 2.8) comps.splice(i, 1);
+  }
+  // back to source pixel scale
+  const ox = (sw - roiPx) / 2, oy = (sh - roiPx) / 2;
+  return { pts: comps.map(c => ({ x: c.x / k + ox, y: c.y / k + oy })), roi: { cx: sw / 2, cy: sh / 2, r: roiPx / 2 } };
+}
+
+const median = a => { if (!a.length) return NaN; const s = [...a].sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+// estimate the two lattice vectors (roughly horizontal h and roughly vertical v)
+function lattice(pts) {
+  const H = [], V = [];
+  for (let i = 0; i < pts.length; i++) {
+    const ds = [];
+    for (let j = 0; j < pts.length; j++) if (j !== i) { const dx = pts[j].x - pts[i].x, dy = pts[j].y - pts[i].y; ds.push([dx * dx + dy * dy, dx, dy]); }
+    ds.sort((p, q) => p[0] - q[0]);
+    for (const [, dx, dy] of ds.slice(0, 4)) {
+      if (Math.abs(dx) >= Math.abs(dy)) H.push(dx > 0 ? [dx, dy] : [-dx, -dy]);
+      else V.push(dy > 0 ? [dx, dy] : [-dx, -dy]);
+    }
+  }
+  const pick = arr => {
+    const L = median(arr.map(v => Math.hypot(v[0], v[1])));
+    const ok = arr.filter(v => Math.abs(Math.hypot(v[0], v[1]) / L - 1) < 0.22);
+    if (ok.length < 8) return null;
+    const lens = ok.map(v => Math.hypot(v[0], v[1])), m = lens.reduce((s, x) => s + x, 0) / lens.length;
+    const sd = Math.sqrt(lens.reduce((s, x) => s + (x - m) * (x - m), 0) / lens.length);
+    return { v: [median(ok.map(v => v[0])), median(ok.map(v => v[1]))], n: ok.length, cv: sd / m };
+  };
+  const h = pick(H), v = pick(V);
+  if (!h || !v) return null;
+  return { B: [h.v[0], v.v[0], h.v[1], v.v[1]], n: Math.min(h.n, v.n), cv: Math.max(h.cv, v.cv) }; // B = [[hx vx],[hy vy]] row-major
+}
+
+// prescription from lattice with lens (B) and reference (B0)
+function rx(B, B0, Lm) {
+  const det = B0[0] * B0[3] - B0[1] * B0[2];
+  const inv = [B0[3] / det, -B0[1] / det, -B0[2] / det, B0[0] / det];
+  const A = [B[0] * inv[0] + B[1] * inv[2], B[0] * inv[1] + B[1] * inv[3], B[2] * inv[0] + B[3] * inv[2], B[2] * inv[1] + B[3] * inv[3]];
+  // C = A^T A
+  const a = A[0] * A[0] + A[2] * A[2], b = A[0] * A[1] + A[2] * A[3], c = A[1] * A[1] + A[3] * A[3];
+  const t = (a + c) / 2, q = Math.sqrt(((a - c) / 2) ** 2 + b * b);
+  const M1 = Math.sqrt(t + q), M2 = Math.sqrt(Math.max(t - q, 1e-9));
+  const phi = 0.5 * Math.atan2(2 * b, a - c); // direction of M1, image coords (y down)
+  const P = M => 4 * (1 - 1 / M) / Lm;
+  const sph = P(M1), cyl = P(M2) - P(M1);
+  let axis = Math.round((-phi * 180 / Math.PI + 360) % 180); if (axis === 0) axis = 180;
+  return { sph, cyl, axis, M1, M2 };
+}
+window.__dm = { detect, lattice, rx };
+
+/* ---------- UI state ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+let B0 = null, refBuf = null, hist = [], lastPts = null, lastRoi = null;
+const q4 = x => Math.round(x * 4) / 4;
+const fmt = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(2);
+const Lm = () => Math.max(0.1, (+$('L').value || 40) / 100);
+const roiFrac = () => +$('roi').value / 100;
+
+function upHalf() { $('halfL').textContent = 'лінза на ' + Math.round((+$('L').value || 40) / 2) + ' см'; }
+$('L').addEventListener('input', () => { upHalf(); hist = []; });
+$('roi').addEventListener('input', () => { $('roiV').textContent = $('roi').value + '%'; hist = []; });
+upHalf();
+
+function showRx(r, extra) {
+  if (!r) { ['sph', 'cyl', 'axs'].forEach(i => $(i).textContent = '—'); ['sphR', 'cylR', 'axsR'].forEach(i => $(i).innerHTML = '&nbsp;'); return; }
+  const c = q4(r.cyl);
+  $('sph').textContent = fmt(q4(r.sph));
+  $('cyl').textContent = c === 0 ? '0.00' : fmt(c);
+  $('axs').textContent = c === 0 ? '—' : r.axis + '°';
+  $('sphR').textContent = 'точно ' + fmt(r.sph) + ' · M₁ ' + r.M1.toFixed(3);
+  $('cylR').textContent = 'точно ' + fmt(r.cyl) + ' · M₂ ' + r.M2.toFixed(3);
+  $('axsR').textContent = extra || '';
+}
+function setStep(t) { $('step').textContent = t; }
+function stat(det, lat) {
+  $('stat').textContent = 'Точок у колі: ' + det.pts.length + (lat ? ' · розкид кроку ' + (lat.cv * 100).toFixed(1) + '%' : ' · сітку не розпізнано');
+}
+
+function drawOverlay(sw, sh, k, det) {
+  const { cx, cy, r } = det.roi;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#ffcc1f';
+  ctx.beginPath(); ctx.arc(cx * k, cy * k, r * k, 0, 7); ctx.stroke();
+  ctx.fillStyle = '#2fe07a';
+  for (const p of det.pts) { ctx.beginPath(); ctx.arc(p.x * k, p.y * k, 2.5, 0, 7); ctx.fill(); }
+}
+
+function medB(list) { return [0, 1, 2, 3].map(i => median(list.map(b => b[i]))); }
+
+/* ---------- live camera ---------- */
+const video = document.createElement('video');
+video.playsInline = true; video.muted = true;
+let track = null, lastT = 0;
+
+async function startCam() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nomedia');
+  const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  video.srcObject = st; await video.play();
+  track = st.getVideoTracks()[0];
+  try {
+    const cap = track.getCapabilities ? track.getCapabilities() : {};
+    if (cap.focusMode && cap.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    if (cap.zoom) {
+      const z = $('zoom'); z.min = cap.zoom.min; z.max = cap.zoom.max; z.step = cap.zoom.step || 0.1; z.value = cap.zoom.min;
+      $('zoomBox').hidden = false;
+      z.addEventListener('input', () => { $('zoomV').textContent = (+z.value).toFixed(1) + '×'; hist = []; B0 = null; showRx(null); setStep('Зум змінено: зніміть еталон ще раз.'); track.applyConstraints({ advanced: [{ zoom: +z.value }] }).catch(() => {}); });
+    }
+  } catch (e) {}
+  $('msg').textContent = 'Наведіть коло на сітку';
+  requestAnimationFrame(loop);
+}
+
+function loop(t) {
+  requestAnimationFrame(loop);
+  const sw = video.videoWidth, sh = video.videoHeight;
+  if (!sw) return;
+  const k = Math.min(cv.width / sw, cv.height / sh);
+  if (Math.abs(cv.width / cv.height - sw / sh) > 0.01) { cv.width = 600; cv.height = Math.round(600 * sh / sw); }
+  ctx.drawImage(video, 0, 0, cv.width, cv.height);
+  if (t - lastT > 110) {
+    lastT = t;
+    const det = detect(video, sw, sh, roiFrac());
+    const lat = det.pts.length >= 9 ? lattice(det.pts) : null;
+    lastPts = det; stat(det, lat);
+    if (refBuf) {
+      if (lat) refBuf.push(lat.B);
+      setStep('Знімаю еталон… ' + refBuf.length + '/15. Окуляр прибраний, телефон нерухомий.');
+      if (refBuf.length >= 15) { B0 = medB(refBuf); refBuf = null; hist = []; setStep('Крок 3. Поставте лінзу посередині (дужками до екрана), щоб вона закривала коло.'); }
+    } else if (B0 && lat && lat.cv < 0.12) {
+      hist.push(lat.B); if (hist.length > 14) hist.shift();
+      if (hist.length >= 4) showRx(rx(medB(hist), B0, Lm()), 'кадрів: ' + hist.length);
+    }
+  }
+  if (lastPts) drawOverlay(sw, sh, cv.width / sw, lastPts);
+}
+
+$('refBtn').addEventListener('click', () => { refBuf = []; B0 = null; hist = []; showRx(null); });
+$('resetBtn').addEventListener('click', () => { refBuf = null; B0 = null; hist = []; showRx(null); setStep('Крок 2. Приберіть окуляр і натисніть «Зняти еталон».'); });
+
+/* ---------- photo mode ---------- */
+let photoB0 = null;
+function loadImg(file) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
+}
+async function photo(file, isRef) {
+  if (!file) return;
+  const im = await loadImg(file);
+  const sw = im.naturalWidth, sh = im.naturalHeight;
+  cv.width = 600; cv.height = Math.round(600 * sh / sw);
+  ctx.drawImage(im, 0, 0, cv.width, cv.height);
+  const det = detect(im, sw, sh, roiFrac());
+  const lat = det.pts.length >= 9 ? lattice(det.pts) : null;
+  drawOverlay(sw, sh, cv.width / sw, det); stat(det, lat);
+  if (!lat) { $('msg').textContent = 'Сітку не розпізнано: підійдіть ближче, змініть крок сітки або розмір кола.'; return; }
+  $('msg').textContent = isRef ? 'Еталон знято' : 'Лінзу виміряно';
+  if (isRef) { photoB0 = lat.B; showRx(null); setStep('Крок 3. Не рухаючи телефон, сфотографуйте сітку крізь лінзу посередині.'); }
+  else if (!photoB0) setStep('Спершу зробіть фото без окуляра.');
+  else { showRx(rx(lat.B, photoB0, Lm()), 'з фото'); setStep('Готово. Для другої лінзи зробіть ще одне фото з окуляром.'); }
+}
+$('ph0').addEventListener('change', e => photo(e.target.files[0], true));
+$('ph1').addEventListener('change', e => photo(e.target.files[0], false));
+
+function photoMode(reason) {
+  $('liveBtns').hidden = true; $('photoBtns').hidden = false;
+  $('msg').textContent = reason;
+  setStep('Крок 2. Поставте телефон на підставку й сфотографуйте сітку без окуляра.');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+}
+
+startCam().then(() => setStep('Крок 2. Приберіть окуляр і натисніть «Зняти еталон».'))
+  .catch(() => photoMode('Жива камера тут недоступна, тож працює фото-режим. Для живого режиму відкрийте сторінку за HTTPS-посиланням.'));
+}
+</script>
+</body>
+</html>
