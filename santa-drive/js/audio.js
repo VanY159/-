@@ -725,7 +725,13 @@ export class GameAudio {
   }
 
   setMusic(on) { this.musicOn = on; if (this.ready) this.musicBus.gain.setTargetAtTime(on ? 0.24 : 0, this.ctx.currentTime, 0.3); }
-  update(dt) { if (this.ready && this.music) this.music.update(); }
+  update(dt) {
+    if (!this.ready) return;
+    if (this.music) this.music.update();
+    // коли в авто грає радіо — власна музика гри стихає
+    const mv = this.musicOn && !this.radioOn ? 0.24 : 0;
+    if (mv !== this.mvLast) { this.mvLast = mv; this.musicBus.gain.setTargetAtTime(mv, this.ctx.currentTime, 0.4); }
+  }
 }
 
 // Музичний секвенсор: остинато «Щедрика» (М. Леонтович, суспільне надбання) у власному аранжуванні

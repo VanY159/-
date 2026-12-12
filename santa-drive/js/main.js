@@ -15,6 +15,7 @@ import { Input, toggleFullscreen } from './input.js';
 import { UI } from './ui.js';
 import { Story } from './story.js';
 import { Radio } from './radio.js';
+import { CarRadio } from './carradio.js';
 import { makeOBB, obbFromVehicle, obbSet, obbVsBox, obbVsCircle, obbVsObb, resolveVehicleStatic, resolveVehicleNpc } from './collide.js';
 import { clamp, lerp, isTouch } from './util.js';
 
@@ -72,6 +73,8 @@ class Game {
     ui.loading(0.92, 'Машини й люди…');
     await new Promise((r) => setTimeout(r, 0));
     this.audio = new GameAudio();
+    this.carRadio = new CarRadio(this.audio);
+    this.carRadio.onTrack = (n) => this.ui && this.ui.toast('📻 ' + n);
     this.veh = new Vehicle(this.world, CAR_TYPES.hero);
     this.hero = new HeroCar(scene, this.veh);
     this.fx = {
@@ -378,6 +381,7 @@ class Game {
       else if (this.mapOpen) { this.mapOpen = false; this.ui.toggleBigMap(false); }
       else if (!this.paused) this.openPause();
     }
+    this.carRadio.update(this.started && this.player.inCar && !this.paused && !(this.story && this.story.cut));
     if (this.paused) return;
     const inp = inp0.axes();
     inp.jump = inp0.hit('Space');
@@ -398,6 +402,10 @@ class Game {
       if (!locked && story.stage !== 'finale') {
         vi.throttle = inp.throttle; vi.brake = inp.brake; vi.steer = inp.steer; vi.handbrake = inp.hand;
         if (inp0.hit('KeyF')) this.exitCar();
+        if (inp0.hit('KeyB')) {
+          if (!this.carRadio.count) this.ui.toast('📻 Додай свої пісні: Пауза → «Додати пісні»');
+          else if (!this.carRadio.on) { this.carRadio.on = true; } else this.carRadio.next();
+        }
         if (inp0.hit('KeyH')) { this.audio.play('horn', { dur: 0.5 }); this.honked = 1; }
         if (inp0.hit('KeyR')) this.resetCar();
       } else if (story.cut) { vi.throttle = 0; vi.brake = 0.6; vi.steer = 0; vi.handbrake = 1; }
@@ -467,6 +475,11 @@ class Game {
     this.input.exitLock();
     this.ui.pause({
       music: this.audio.musicOn, quality: this.q.name, canRetry: this.story.stage === 'delivery',
+      radioName: () => (!this.carRadio.count ? 'немає пісень' : this.carRadio.on ? `увімк. (${this.carRadio.count})` : 'вимк.'),
+      radioCount: () => this.carRadio.count,
+      radioToggle: () => this.carRadio.toggle(),
+      radioAdd: () => this.carRadio.pick().then((n) => { if (n) this.ui.toast(`📻 Додано пісень: ${n}`); }),
+      radioClear: () => this.carRadio.clear(),
       touch: this.input.touch, ctlName: () => (this.input.ctl === 'arrows' ? 'стрілки' : 'джойстик'), toggleCtl: () => this.input.setCtl(this.input.ctl === 'arrows' ? 'stick' : 'arrows'),
       toggleMusic: () => { this.audio.setMusic(!this.audio.musicOn); return this.audio.musicOn; },
       toggleQuality: () => this.cycleQuality(),

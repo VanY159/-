@@ -125,7 +125,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 0.35em; margin-right: 
 
 /* сенсорне керування — розміри від меншої сторони екрана, з відступами під виріз */
 body.touchdev { --m: 10px; --btn: clamp(64px, 18vmin, 100px); --sbtn: clamp(42px, 10.5vmin, 58px); --stick: clamp(124px, 34vmin, 190px); --map: clamp(90px, 25vmin, 170px); --gap: clamp(6px, 1.6vmin, 12px);
-  --cl-w: calc(var(--sbtn) + 2 * var(--btn) + 2 * var(--gap)); --cl-h: max(calc(2.07 * var(--btn) + var(--gap)), calc(3 * var(--sbtn) + 2 * var(--gap))); }
+  --cl-w: calc(var(--sbtn) + 2 * var(--btn) + 2 * var(--gap)); --cl-h: max(calc(2.07 * var(--btn) + var(--gap)), calc(4 * var(--sbtn) + 3 * var(--gap))); }
 .touch { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
 body:not(.ingame) .touch, body.incut .touch { display: none; }
 .touch .stick, .touch .tbtns > *, .touch .tb, .touch .ttop { pointer-events: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
@@ -154,7 +154,7 @@ body.ctl-arrows .touch .dpad { display: grid; } body.ctl-arrows .touch .stick { 
 .touch.car .b-up, .touch.car .b-down { display: none; }
 .touch .ttop { position: absolute; right: calc(var(--sa-r) + var(--m)); top: calc(var(--sa-t) + var(--m)); display: flex; gap: var(--gap); }
 .touch .tb.s { width: var(--sbtn); height: var(--sbtn); font-size: calc(var(--sbtn) * 0.42); font-style: normal; border-width: 3px; }
-.touch:not(.car) .b-gas, .touch:not(.car) .b-brake, .touch:not(.car) .b-hand, .touch:not(.car) .b-horn, .touch:not(.car) .b-reset { display: none; }
+.touch:not(.car) .b-gas, .touch:not(.car) .b-brake, .touch:not(.car) .b-hand, .touch:not(.car) .b-horn, .touch:not(.car) .b-reset, .touch:not(.car) .b-radio { display: none; }
 .touch.car .b-jump, .touch.car .b-act { display: none; }
 body:not(.fs-ok) .touch .b-fs { display: none; }
 

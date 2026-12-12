@@ -138,7 +138,7 @@ export class Input {
     };
     const fs = root.querySelector('.b-fs');
     if (fs) fs.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); toggleFullscreen(); }, { passive: false });
-    tap('.b-enter', 'KeyF'); tap('.b-horn', 'KeyH'); tap('.b-jump', 'Space'); tap('.b-map', 'KeyN'); tap('.b-pause', 'Escape'); tap('.b-reset', 'KeyR');
+    tap('.b-enter', 'KeyF'); tap('.b-horn', 'KeyH'); tap('.b-jump', 'Space'); tap('.b-map', 'KeyN'); tap('.b-pause', 'Escape'); tap('.b-reset', 'KeyR'); tap('.b-radio', 'KeyB');
   }
 
   pollGamepad() {

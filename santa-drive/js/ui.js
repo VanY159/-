@@ -160,6 +160,9 @@ export class UI {
           <button class="btn primary" data-a="resume">Продовжити</button>
           <button class="btn" data-a="help">Керування</button>
           ${opts.touch ? `<button class="btn" data-a="ctl">Керування: <b>${opts.ctlName()}</b></button>` : ''}
+          <button class="btn" data-a="radio">📻 Радіо в авто: <b>${opts.radioName()}</b></button>
+          <button class="btn" data-a="radioAdd">➕ Додати пісні з телефона/ПК</button>
+          ${opts.radioCount() ? '<button class="btn" data-a="radioClear">🗑 Прибрати всі пісні з радіо</button>' : ''}
           <button class="btn" data-a="music">Музика: <b>${opts.music ? 'увімк.' : 'вимк.'}</b></button>
           <button class="btn" data-a="q">Графіка: <b>${opts.quality}</b></button>
           ${opts.canRetry ? '<button class="btn" data-a="retry">Почати доставку заново</button>' : ''}
@@ -171,6 +174,9 @@ export class UI {
         const a = b.dataset.a;
         if (a === 'help') { this.help(); return; }
         if (a === 'ctl') { opts.toggleCtl(); $('b', b).textContent = opts.ctlName(); return; }
+        if (a === 'radio') { opts.radioToggle(); $('b', b).textContent = opts.radioName(); return; }
+        if (a === 'radioAdd') { opts.radioAdd().then(() => { const rb = p.querySelector('[data-a="radio"] b'); if (rb) rb.textContent = opts.radioName(); }); return; }
+        if (a === 'radioClear') { opts.radioClear().then(() => { const rb = p.querySelector('[data-a="radio"] b'); if (rb) rb.textContent = opts.radioName(); b.remove(); }); return; }
         if (a === 'music') { $('b', b).textContent = opts.toggleMusic() ? 'увімк.' : 'вимк.'; return; }
         if (a === 'q') { $('b', b).textContent = opts.toggleQuality(); return; }
         p.remove();
@@ -490,7 +496,7 @@ export class UI {
       <div class="stick"><div class="knob"></div></div>
       <div class="dpad"><div class="tb b-up">▲</div><div class="tb b-left">◀</div><div class="tb b-right">▶</div><div class="tb b-down">▼</div></div>
       <div class="tbtns">
-        <div class="tutil"><div class="tb s b-horn">📯</div><div class="tb s b-reset">↻</div><div class="tb s b-enter">🚗</div></div>
+        <div class="tutil"><div class="tb s b-horn">📯</div><div class="tb s b-reset">↻</div><div class="tb s b-enter">🚗</div><div class="tb s b-radio">📻</div></div>
         <div class="tb b-jump">⤒</div><div class="tb b-act">E</div>
         <div class="tb b-hand">РУЧНИК</div><div class="tb b-brake">ГАЛЬМО</div><div class="tb b-gas">ГАЗ</div>
       </div>
