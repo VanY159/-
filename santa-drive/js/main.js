@@ -328,12 +328,27 @@ class Game {
   }
 
   // ---------- цикл ----------
+  // автоякість: якщо кадри повільні — знижуємо роздільність рендера, якщо є запас — повертаємо
+  autoQuality(dt) {
+    if (!this.started || this.paused || !(dt > 0) || dt > 0.25) return;
+    const R = this.renderer;
+    this.ftAvg = this.ftAvg ? this.ftAvg * 0.95 + dt * 0.05 : dt;
+    this.aqT = (this.aqT || 0) + dt;
+    if (this.aqT < 1.5) return;
+    let d = R.dyn || 1, nd = d;
+    if (this.ftAvg > 1 / 48) nd = Math.max(0.55, d - 0.1);
+    else if (this.ftAvg < 1 / 58 && this.aqT > 5) nd = Math.min(1, d + 0.05);
+    else return;
+    this.aqT = 0;
+    if (nd !== d) { R.dyn = nd; this.resize(); }
+  }
+
   frame(t) {
     requestAnimationFrame((tt) => this.frame(tt));
-    // обмеження кадрів: 120-Гц екрани телефонів інакше малюють удвічі-вчетверо більше і гріються
-    const minMs = this.q.mobile ? 1000 / 31 : 1000 / 61;
-    if (t - this.last < minMs) return;
+    // не більше 60 кадрів/с: 120-Гц екрани телефонів інакше малюють удвічі більше і гріються
+    if (t - this.last < 1000 / 61) return;
     let dt = (t - this.last) / 1000;
+    this.autoQuality(dt);
     this.last = t;
     if (!(dt > 0)) dt = 0.016;
     dt = Math.min(dt, 0.05);

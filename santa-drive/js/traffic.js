@@ -173,6 +173,7 @@ export class Traffic {
     this.cars = [];
     this.maxDrive = quality.traffic;
     const per = { sedan: 40, hatch: 40, suv: 30, van: 20, taxi: 12, police: 10, ambulance: 6, wreck: 3 };
+    this.per = per;
     this.render = new CarRenderer(scene, per);
     this.spawnT = 0;
     this.parkT = 0;
@@ -187,6 +188,8 @@ export class Traffic {
   }
 
   count(variant) { let n = 0; for (const c of this.cars) if (c.variant === variant) n++; return n; }
+  // місткість рендера на кожну модель: понад неї авто було б невидимим, але фізичним — такі не створюємо
+  full(variant) { return this.count(variant) >= (this.per[variant] || 0); }
 
   makeCar(variant, x, z, yaw, state) {
     const V = VARIANTS[variant];
@@ -336,7 +339,10 @@ export class Traffic {
   spawnDriver(px, pz, d0 = 90, d1 = 230, variant = null) {
     const sp = this.spawnPoint(px, pz, d0, d1);
     if (!sp) return null;
-    const car = this.makeCar(variant || this.randomVariant(), 0, 0, 0, 'drive');
+    let v = variant || this.randomVariant();
+    for (let k = 0; k < 4 && this.full(v); k++) v = this.randomVariant();
+    if (this.full(v)) return null;
+    const car = this.makeCar(v, 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
     car.speed = 6;
     return car;
@@ -359,6 +365,7 @@ export class Traffic {
   dispatchAmbulance(victim) {
     const sp = this.spawnNear(victim.x, victim.z, 70, 170);
     if (!sp) { setTimeout(() => victim.revive && victim.revive(), 8000); return; }
+    if (this.full('ambulance')) { setTimeout(() => victim.revive && victim.revive(), 8000); return; }
     const car = this.makeCar('ambulance', 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
     car.siren = 'ambulance';
@@ -376,6 +383,7 @@ export class Traffic {
   spawnPolice(x, z, away = null) {
     const sp = this.spawnNear(x, z, 70, 170, away);
     if (!sp) return;
+    if (this.full('police')) return null;
     const car = this.makeCar('police', 0, 0, 0, 'drive');
     this.placeOnEdge(car, sp.e, sp.dir, sp.dir > 0 ? sp.s - TRIM : sp.e.len - sp.s - TRIM);
     car.siren = 'police'; car.chase = true; car.speed = 12; car.pmode = 'respond';
@@ -408,13 +416,19 @@ export class Traffic {
     this.parkT -= dt;
     if (this.parkT <= 0) {
       this.parkT = 0.5;
-      for (const sp of this.world.parkSpots) {
-        const d = Math.hypot(sp.x - px, sp.z - pz);
-        if (!sp.car && !sp.blocked && d < 170 && d > 12) {
-          const v = sp.type || this.randomVariant();
-          const c = this.makeCar(v === 'taxi' ? 'sedan' : v, sp.x, sp.z, sp.yaw, 'park');
+      // найближчі місця заповнюються першими — щоб машини не «вискакували» поруч
+      const spots = this.world.parkSpots;
+      if (!this.spotOrd || this.spotOrd.length !== spots.length) this.spotOrd = spots.map((sp) => ({ sp, d: 0 }));
+      for (const o of this.spotOrd) o.d = Math.hypot(o.sp.x - px, o.sp.z - pz);
+      this.spotOrd.sort((a, b) => a.d - b.d);
+      for (const { sp, d } of this.spotOrd) {
+        if (!sp.car && !sp.blocked && d < 200 && d > 12) {
+          let v = sp.type || this.randomVariant();
+          if (v === 'taxi') v = 'sedan';
+          if (this.full(v)) continue;
+          const c = this.makeCar(v, sp.x, sp.z, sp.yaw, 'park');
           c.parked = true; c.spot = sp; sp.car = c;
-        } else if (sp.car && d > 210) {
+        } else if (sp.car && d > 240) {
           this.remove(sp.car);
         }
       }

@@ -136,7 +136,7 @@ export class ComicRenderer {
 
   setSize(cssW, cssH) {
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality.mobile ? 1.5 : 2);
-    const s = this.quality.scale;
+    const s = this.quality.scale * (this.dyn || 1);
     // мінімальна роздільність — однаково по обох осях, щоб у вертикальному режимі пікселі не розтягувались
     const k = Math.max(1, 300 / Math.max(1, Math.min(cssW, cssH) * dpr * s));
     const w = Math.round(cssW * dpr * s * k);
