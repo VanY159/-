@@ -135,10 +135,10 @@ export const STAR = starGeo();
 // ---------- матеріал гірлянд (точки, що мерехтять) ----------
 export function garlandMaterial(size) {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSize: { value: size }, uScale: { value: 500 }, uOn: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uSize: { value: size }, uScale: { value: 500 }, uOn: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) }, uMono: { value: 0 } },
     vertexShader: `
       attribute float aSeed; attribute vec3 aColor;
-      uniform float uTime; uniform float uSize; uniform float uScale; uniform float uOn;
+      uniform float uTime; uniform float uSize; uniform float uScale; uniform float uOn; uniform vec3 uTint; uniform float uMono;
       varying vec3 vC; varying float vA;
       void main(){
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -147,7 +147,7 @@ export function garlandMaterial(size) {
         float d = -mv.z;
         gl_PointSize = clamp(uSize * uScale / d * (0.75 + 0.5 * tw), 1.5, 48.0);
         vA = (1.0 - smoothstep(220.0, 480.0, d)) * uOn;
-        vC = aColor * (1.6 + 2.6 * tw);
+        vC = mix(aColor, uTint, uMono) * (1.6 + 2.6 * tw);
       }`,
     fragmentShader: `
       varying vec3 vC; varying float vA;

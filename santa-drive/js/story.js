@@ -96,7 +96,17 @@ export class Story {
 
   // ---------- збереження ----------
   load() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return s && STAGES.includes(s.stage) ? s : null; } catch (e) { return null; } }
-  save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ stage: this.stage === 'delivery' ? 'toGrandpa' : this.stage, done: this.done })); } catch (e) { /* без збереження */ } }
+  save() {
+    const g = this.g, st = this.stage === 'delivery' ? 'toGrandpa' : this.stage;
+    const o = { stage: st, done: this.done };
+    // після гаража запам'ятовуємо, де стоїть авто і гравець
+    if ((st === 'toGrandpa' || st === 'free') && g.veh && !this.cut) {
+      const v = g.veh;
+      o.dmg = +g.hero.damage.toFixed(2);
+      o.pos = { vx: +v.pos.x.toFixed(2), vz: +v.pos.z.toFixed(2), vy: +v.yaw.toFixed(3), px: +g.player.pos.x.toFixed(2), pz: +g.player.pos.z.toFixed(2), inCar: !!g.player.inCar };
+    }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { /* без збереження */ }
+  }
   clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } }
 
   // ---------- підготовка сцени ----------
@@ -185,9 +195,12 @@ export class Story {
     else if (this.stage === 'start') { g.player.place(this.G.x + 2, this.G.z0 + 3, Math.PI); this.toStart(); }
     else {
       // авто вже готове: біля гаражів
-      g.veh.reset(-430, 12, Math.PI / 2); g.veh.frozen = false;
-      g.player.place(-430, 9.5, Math.PI / 2);
+      const P = sv && sv.pos;
+      if (P) { g.veh.reset(P.vx, P.vz, P.vy); g.player.place(P.px, P.pz, P.vy); g.hero.damage = sv.dmg || 0; }
+      else { g.veh.reset(-430, 12, Math.PI / 2); g.player.place(-430, 9.5, Math.PI / 2); }
+      g.veh.frozen = false;
       if (this.stage === 'free') this.toFree(); else this.toGrandpa();
+      if (P && P.inCar) g.enterCar(true);
     }
   }
 
@@ -464,11 +477,13 @@ export class Story {
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     this.shot(V(P.x + 60, 22, P.z - 70), V(P.x, 18, P.z), V(P.x + 35, 12, P.z - 45), 14, V(P.x, 26, P.z), 55);
     g.ui.bigMessage('00:00', 'Північ!', 2.2, 'cap');
+    g.audio.play('bells');
     this.fireworksT = 14;
     await this.sleep(2.5);
     g.ui.bigMessage('З НОВИМ РОКОМ!', 'Усі діти Сніжногірська отримали подарунки! 🎄', 6, 'xmas');
     await this.sleep(6.5);
     const left = Math.max(0, Math.round(this.timeLeft));
+    g.missions && g.missions.onDelivery(left);
     g.ui.bigMessage('МІСІЮ ВИКОНАНО', `Запас часу: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} · Аварій: ${this.stats.crashes} · Затримань: ${this.stats.busted}`, 5, 'cap');
     await this.sleep(4);
     this.endCut();

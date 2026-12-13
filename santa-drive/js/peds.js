@@ -11,12 +11,15 @@ const LINES = {
   car: ['Ого, яка машина!', 'Оце так гірлянди!', 'Справжня машина Санти!', 'Яка краса!', 'Сфоткаю на пам\'ять!'],
   kid: ['Санта! Санта приїхав!', 'А мені подарунок буде?', 'Ура, Новий рік!', 'Дивись, ялинка на даху!', 'Я був чемним!'],
   push: ['Гей, обережно!', 'Ой! Дивись, куди йдеш!', 'Повільніше!', 'Ну ти даєш!'],
-  dodge: ['Ой-йой!', 'Обережно!', 'Ти що, з глузду з\'їхав?!', 'Гальмуй!'],
-  hit: ['Ай!', 'Ой, лишенько!', 'Ох...', 'Рятуйте!'],
+  dodge: ['Ой-йой!', 'Обережно!', 'Ти що, з глузду з\'їхав?!', 'Гальмуй!', 'Ой, мамо!', 'Божевільний!', 'Ледве не збив!', 'Тікайте!', 'Він їде на нас!'],
+  hit: ['Ай!', 'Ой, лишенько!', 'Ох...', 'Рятуйте!', 'Ау-у!', 'Моя нога!', 'Ой, болить!', 'Допоможіть...'],
   thanks: ['Дякую, лікарю!', 'Я в порядку...', 'Треба бути обережнішим...'],
-  talk: ['А ти вже купив ялинку?', 'Олів\'є вже нарізали!', 'Кажуть, вночі буде феєрверк!', 'Цього року стільки снігу!', 'Подарунки ще не загорнуті...', 'Я так чекаю на свято!'],
+  talk: ['А ти вже купив ялинку?', 'Олів\'є вже нарізали!', 'Кажуть, вночі буде феєрверк!', 'Цього року стільки снігу!', 'Подарунки ще не загорнуті...', 'Я так чекаю на свято!', 'Мандарини вже купили?', 'Ще трохи — і бій курантів!', 'Слухай, а де ти святкуєш?', 'Мама знову спекла медівник!'],
   cheer: ['Ура-а-а!', 'Дякуємо, Санто!', 'Подарунок! Подарунок!', 'Ти найкращий!', 'З Новим роком!'],
   call: ['📞 Алло, поліція? Я бачу ту машину з ялинкою!', '📞 Поліціє, він тут, проїжджає повз мене!', '📞 Алло! Авто, що збило людину, — тут!', '📞 Запишіть: сріблястий універсал з гірляндами!', '📞 Алло, 102? Той водій тут, швидше!'],
+  crash: ['Ого, ну і бабахнуло!', 'Хтось, викличте швидку!', 'Ти бачив це?!', 'Оце так аварія!'],
+  chase: ['Он він! Тримайте його!', 'Поліція, він туди поїхав!', 'Женуть, женуть!'],
+  fire: ['Дивись, салют!', 'Вау, який феєрверк!', 'Ще! Ще!'],
 };
 // Телефон у руці свідка
 const PHONE = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.1, 0.014), new THREE.MeshBasicMaterial({ color: 0x15161b }));
@@ -95,6 +98,23 @@ export class Peds {
     if (p.stars) this.scene.remove(p.stars);
   }
 
+  // Сильний удар авто поруч — перехожі коментують
+  crashNear(x, z, power) {
+    if (this.crashCd > 0) return;
+    let best = null, bd = 30;
+    for (const p of this.list) { if (p.state === 'fly' || p.state === 'down') continue; const d = Math.hypot(p.x - x, p.z - z); if (d < bd && d > 3) { bd = d; best = p; } }
+    if (!best) return;
+    this.crashCd = 6;
+    if (power > 12 && this.rng.chance(0.6)) this.audio.play('gasp', { pos: _v.set(best.x, 1.6, best.z), male: !best.kid && best.pitch < 1.03 });
+    setTimeout(() => this.say(best, 'crash'), 500);
+  }
+  // Феєрверк — хтось радіє
+  fireworks(x, z) {
+    if (this.fireCd > 0) return;
+    for (const p of this.list) if (Math.hypot(p.x - x, p.z - z) < 60 && p.state !== 'fly' && p.state !== 'down' && p.sayT <= 0) {
+      this.fireCd = 9; this.say(p, p.kid ? 'cheer' : 'fire'); if (p.kid) this.audio.play('yay', { pos: _v.set(p.x, 1, p.z) }); return;
+    }
+  }
   say(p, kind, important = false) {
     const arr = LINES[kind];
     if (!arr) return;
@@ -147,6 +167,7 @@ export class Peds {
     this.time += dt;
     const px = ctx.px, pz = ctx.pz;
     this.reportCd = (this.reportCd || 0) - dt;
+    this.chaseCd = (this.chaseCd || 0) - dt; this.crashCd = (this.crashCd || 0) - dt; this.fireCd = (this.fireCd || 0) - dt;
     const police = ctx.traffic && ctx.traffic.police;
     const wantWit = police && ctx.inCar && this.reportCd <= 0 && police.wantsWitness();
     this.extras();
@@ -292,6 +313,10 @@ export class Peds {
         p.char.hold(PHONE.clone());
         this.say(p, 'call', true);
       }
+      // глядачі погоні
+      if (ctx.traffic && ctx.traffic.wanted > 0 && ctx.inCar && !p.kid && dist > 6 && dist < 26 && p.sayT <= 0 && this.chaseCd <= 0 && this.rng.chance(dt * 0.6)) {
+        this.chaseCd = 7; this.say(p, 'chase');
+      }
       // ухилитися від авто, що мчить
       if (ctx.inCar && ctx.vehSpeed > 7 && dist < 14 && p.state !== 'fly' && p.state !== 'down' && p.state !== 'dodge' && p.state !== 'skate') {
         const vx = ctx.veh.vel.x, vz = ctx.veh.vel.z, vs = Math.hypot(vx, vz);
@@ -303,7 +328,8 @@ export class Peds {
           p.vx = (vz / vs) * s * 6; p.vz = (-vx / vs) * s * 6;
           if (p.state === 'report') p.char.hold(null);
           p.state = 'dodge'; p.stateT = 0.9;
-          if (this.rng.chance(0.5)) this.say(p, 'dodge');
+          if (ctx.vehSpeed > 14 && this.rng.chance(0.45)) this.audio.play('scream', { pos: _v.set(p.x, 1.6, p.z), male: !p.kid && p.pitch < 1.03, kid: p.kid });
+          else if (this.rng.chance(0.55)) this.say(p, 'dodge');
         }
       }
       // удар авто гравця
@@ -367,7 +393,8 @@ export class Peds {
     p.y += 0.3;
     p.loopKeep = p.loop;
     this.audio.play('hit', { pos: _v.set(p.x, 1, p.z) });
-    this.say(p, 'hit', true);
+    if (sp > 9 && this.rng.chance(0.6)) this.audio.play('scream', { pos: _v.set(p.x, 1.6, p.z), male: !p.kid && p.pitch < 1.03, kid: p.kid, loud: true });
+    else this.say(p, 'hit', true);
     this.onEvent && this.onEvent('hit', { ped: p, speed: sp, byPlayer });
   }
 

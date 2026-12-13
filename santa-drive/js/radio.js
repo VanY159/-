@@ -29,7 +29,7 @@ export class Radio {
     }
     const m = this.cur = this.q.shift();
     const disp = m.who === 'Диспетчер';
-    const dur = this.audio.radio(m.text, { pitch: disp ? 1.15 : 0.8 }) || 0.9 + m.text.length * 0.058;
+    const dur = this.audio.radio(m.text, { pitch: disp ? 1.15 : 0.8, disp }) || 0.9 + m.text.length * 0.058;
     this.t = Math.max(2.4, dur + 0.5);
     this.ui.radio(m.who, m.text, disp);
   }

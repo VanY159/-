@@ -90,6 +90,7 @@ export class UI {
           <button class="btn ${opts.canContinue ? '' : 'primary'}" data-a="new">Нова гра</button>
           <button class="btn" data-a="help">Керування</button>
           <button class="btn small" data-a="q">Графіка: <b>${opts.quality}</b></button>
+          ${opts.canInstall() ? '<button class="btn small" data-a="install">📲 Встановити на телефон</button>' : ''}
         </div>
         <div class="t-foot">Порада: грай з навушниками 🎧</div>`, this.root);
       t.addEventListener('click', (e) => {
@@ -98,6 +99,7 @@ export class UI {
         const a = b.dataset.a;
         if (a === 'help') { this.help(); return; }
         if (a === 'q') { const q = opts.toggleQuality(); $('b', b).textContent = q; return; }
+        if (a === 'install') { opts.install().then((ok) => { if (ok) b.remove(); }); return; }
         t.classList.add('gone');
         setTimeout(() => t.remove(), 600);
         resolve(a);
@@ -160,10 +162,13 @@ export class UI {
           <button class="btn primary" data-a="resume">Продовжити</button>
           <button class="btn" data-a="help">Керування</button>
           ${opts.touch ? `<button class="btn" data-a="ctl">Керування: <b>${opts.ctlName()}</b></button>` : ''}
-          <button class="btn" data-a="radio">📻 Радіо в авто: <b>${opts.radioName()}</b></button>
-          <button class="btn" data-a="radioAdd">➕ Додати пісні з телефона/ПК</button>
-          ${opts.radioCount() ? '<button class="btn" data-a="radioClear">🗑 Прибрати всі пісні з радіо</button>' : ''}
-          <button class="btn" data-a="music">Музика: <b>${opts.music ? 'увімк.' : 'вимк.'}</b></button>
+          ${opts.canSave ? '<button class="btn" data-a="save">💾 Зберегти гру</button>' : ''}
+          <div class="vols">
+            ${[['voice', '🗣 Голоси'], ['sfx', '💥 Звуки'], ['music', '🎵 Музика'], ['radio', '📻 Радіо']].map(([k, n]) =>
+              `<label class="vol"><span>${n}</span><input type="range" min="0" max="100" step="5" value="${Math.round(opts.vol[k] * 100)}" data-s="${k}"><b>${Math.round(opts.vol[k] * 100)}</b></label>`).join('')}
+          </div>
+          ${opts.touch ? `<button class="btn" data-a="vibro">📳 Вібрація: <b>${opts.vibro() ? 'увімк.' : 'вимк.'}</b></button>` : ''}
+          <button class="btn" data-a="rec">🏆 Рекорди і нагороди</button>
           <button class="btn" data-a="q">Графіка: <b>${opts.quality}</b></button>
           ${opts.canRetry ? '<button class="btn" data-a="retry">Почати доставку заново</button>' : ''}
           <button class="btn" data-a="title">Головне меню</button>
@@ -174,16 +179,41 @@ export class UI {
         const a = b.dataset.a;
         if (a === 'help') { this.help(); return; }
         if (a === 'ctl') { opts.toggleCtl(); $('b', b).textContent = opts.ctlName(); return; }
-        if (a === 'radio') { opts.radioToggle(); $('b', b).textContent = opts.radioName(); return; }
-        if (a === 'radioAdd') { opts.radioAdd().then(() => { const rb = p.querySelector('[data-a="radio"] b'); if (rb) rb.textContent = opts.radioName(); }); return; }
-        if (a === 'radioClear') { opts.radioClear().then(() => { const rb = p.querySelector('[data-a="radio"] b'); if (rb) rb.textContent = opts.radioName(); b.remove(); }); return; }
-        if (a === 'music') { $('b', b).textContent = opts.toggleMusic() ? 'увімк.' : 'вимк.'; return; }
+        if (a === 'save') { opts.save(); b.disabled = true; $('b', b) ; b.textContent = '💾 Збережено ✓'; return; }
+        if (a === 'vibro') { $('b', b).textContent = opts.toggleVibro() ? 'увімк.' : 'вимк.'; return; }
+        if (a === 'rec') { this.recordsPanel(opts.records()); return; }
         if (a === 'q') { $('b', b).textContent = opts.toggleQuality(); return; }
         p.remove();
         resolve(a);
       });
+      p.addEventListener('input', (e) => {
+        const r = e.target.closest('input[data-s]'); if (!r) return;
+        r.nextElementSibling.textContent = r.value;
+        clearTimeout(this.volT); const k = r.dataset.s, v = r.value / 100;
+        this.volT = setTimeout(() => opts.setVol(k, v), 120);
+      });
       this.pauseEl = p;
     });
+  }
+  // Рекорди й нагороди: вибір кольору авто та гірлянд
+  recordsPanel(R) {
+    const fmt = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : '—');
+    const rows = R.list().map(([n, v]) => `<div class="row"><span>${n}</span><b>${v}</b></div>`).join('');
+    const items = (kind) => R.rewards(kind).map((r) => `<button class="btn ${r.sel ? 'primary' : ''} ${r.ok ? '' : 'lock'}" data-k="${kind}" data-id="${r.id}" ${r.ok ? '' : 'disabled'}>${r.ok ? '' : '🔒 '}${r.name}<br><small>${r.ok ? (r.sel ? 'обрано' : 'обрати') : r.how}</small></button>`).join('');
+    const h = el('div', 'modal', `
+      <div class="panel">
+        <h2>🏆 Рекорди</h2>
+        <div class="recs">${rows}</div>
+        <h3>🎨 Колір авто</h3><div class="rew">${items('paint')}</div>
+        <h3>✨ Гірлянди</h3><div class="rew">${items('lights')}</div>
+        <button class="btn primary" data-x="1">Закрити</button>
+      </div>`, this.root);
+    h.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.x) { h.remove(); return; }
+      if (b.dataset.k) { R.select(b.dataset.k, b.dataset.id); h.remove(); this.recordsPanel(R); }
+    });
+    void fmt;
   }
   closePause() { if (this.pauseEl && this.pauseEl.parentNode) { this.pauseEl.remove(); return true; } return false; }
 
@@ -393,6 +423,10 @@ export class UI {
     else if (type === 'target') { circle('#ffd21f', 9); g.fillStyle = '#111'; g.font = 'bold 12px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 0, 1); }
     else if (type === 'grandpa') { circle('#ffffff', 9); g.fillStyle = '#d62828'; g.font = 'bold 11px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Д', 0, 1); }
     else if (type === 'police') { circle(Math.floor(performance.now() / 250) % 2 ? '#2b6bff' : '#ff2b2b', 5); }
+    else if (type === 'race') { circle('#3dff6a', 9); g.fillStyle = '#111'; g.font = 'bold 11px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏁', 0, 1); }
+    else if (type === 'taxi') { circle('#ffcc00', 9); g.fillStyle = '#111'; g.font = 'bold 11px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('T', 0, 1); }
+    else if (type === 'cp') { circle('#3dff6a', 7); }
+    else if (type === 'dest') { circle('#c06bff', 9); g.fillStyle = '#fff'; g.font = 'bold 11px Rubik, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('★', 0, 1); }
     else if (type === 'car') { g.fillStyle = '#fff'; g.fillRect(-4, -6, 8, 12); g.strokeRect(-4, -6, 8, 12); }
     g.restore();
   }

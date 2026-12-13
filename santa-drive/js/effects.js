@@ -199,15 +199,15 @@ export class Snowfall {
     g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uScale: { value: 500 }, uWind: { value: new THREE.Vector2(0.8, 0.3) } },
+      uniforms: { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uScale: { value: 500 }, uWind: { value: new THREE.Vector2(0.8, 0.3) }, uOff: { value: new THREE.Vector2() }, uFall: { value: 0 } },
       vertexShader: `
-        attribute float aSeed; uniform float uTime; uniform vec3 uCam; uniform float uScale; uniform vec2 uWind; varying float vA;
+        attribute float aSeed; uniform float uTime; uniform vec3 uCam; uniform float uScale; uniform vec2 uWind; uniform vec2 uOff; uniform float uFall; varying float vA;
         void main(){
           vec3 box = vec3(70.0, 40.0, 70.0);
           vec3 p = position;
-          p.y -= uTime * (1.1 + aSeed * 0.9);
-          p.x += uTime * uWind.x + sin(uTime * 0.7 + aSeed * 30.0) * 1.2;
-          p.z += uTime * uWind.y + cos(uTime * 0.5 + aSeed * 17.0) * 1.0;
+          p.y -= uFall * (1.1 + aSeed * 0.9);
+          p.x += uOff.x + sin(uTime * 0.7 + aSeed * 30.0) * 1.2;
+          p.z += uOff.y + cos(uTime * 0.5 + aSeed * 17.0) * 1.0;
           vec3 base = uCam - box * 0.5;
           p = mod(p - base, box) + base;
           vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -224,7 +224,14 @@ export class Snowfall {
     this.points.renderOrder = 7;
     scene.add(this.points);
   }
-  update(t, cam) { this.mat.uniforms.uTime.value = t; this.mat.uniforms.uCam.value.copy(cam.position); }
+  // storm 0..1 — хуртовина посилюється до півночі
+  update(t, cam, storm = 0) {
+    const u = this.mat.uniforms, dt = Math.min(0.1, Math.max(0, t - (this.lt ?? t))); this.lt = t;
+    const k = 1 + storm * 4;
+    u.uOff.value.x += u.uWind.value.x * k * dt; u.uOff.value.y += u.uWind.value.y * k * dt;
+    u.uFall.value += dt * (1 + storm * 0.8);
+    u.uTime.value = t; u.uCam.value.copy(cam.position);
+  }
 }
 
 // Подарунок (коробка зі стрічкою та бантом)

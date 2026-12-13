@@ -1,0 +1,9 @@
+Радіо Сніжногірськ — музика
+Власні аранжування (згенеровано програмно для гри) мелодій, що є суспільним надбанням:
+  shchedryk — «Щедрик», М. Леонтович (1916)
+  jingle_bells — «Jingle Bells», Дж. Пірпонт (1857)
+  deck_the_halls — «Deck the Halls», валлійська народна
+  we_wish_you — «We Wish You a Merry Christmas», англійська народна
+Записи з Freesound (ліцензія CC0):
+  jingle_remix 845503 · joy_music_box 260557 · wish_snow_globe 260556 · wish_music_box 399114 · winter_melody 477591 · winter_groove 477595
+Голос ді-джея (dj1–dj7): синтез Piper TTS, голоси uk_UA (tetiana, mykyta, oleksa).

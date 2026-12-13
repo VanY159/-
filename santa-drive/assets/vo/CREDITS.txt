@@ -1,0 +1,1 @@
+Голоси pp_*.mp3 — офлайн-синтез Piper TTS (голоси uk_UA: tetiana, lada, mykyta, oleksa). Решта — ElevenLabs.

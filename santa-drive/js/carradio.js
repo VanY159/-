@@ -1,76 +1,41 @@
-// Радіо в авто: грає пісні, які гравець сам додав зі свого пристрою (зберігаються в IndexedDB браузера).
-// Гучність — 30 %; поза авто радіо стихає й ставиться на паузу з того ж місця.
-const DB = 'santa-radio', STORE = 'tracks';
+// Радіо в авто «Радіо Сніжногірськ»: новорічні мелодії (власні аранжування народних/класичних колядок
+// і записи CC0 з Freesound) та короткі вставки ді-джея між піснями.
+// Гучність — 30 % (повзунок у паузі); поза авто радіо стихає й ставиться на паузу з того ж місця.
+const SONGS = [
+  { f: 'shchedryk', name: 'Щедрик (М. Леонтович)' },
+  { f: 'jingle_bells', name: 'Jingle Bells' },
+  { f: 'deck_the_halls', name: 'Deck the Halls' },
+  { f: 'we_wish_you', name: 'We Wish You a Merry Christmas' },
+  { f: 'jingle_remix', name: 'Winter Melody — Jingle Bells Remix' },
+  { f: 'joy_music_box', name: 'Joy to the World (музична скринька)' },
+  { f: 'wish_snow_globe', name: 'We Wish You… (снігова куля)' },
+  { f: 'wish_music_box', name: 'We Wish You… (музична скринька)' },
+  { f: 'winter_melody', name: 'Зимова мелодія' },
+  { f: 'winter_groove', name: 'Зимовий ґрув' },
+];
+const DJ = ['dj1', 'dj2', 'dj3', 'dj4', 'dj5', 'dj6', 'dj7'];
 
-function openDB() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
-}
-function tx(db, mode, fn) {
-  return new Promise((res, rej) => {
-    const t = db.transaction(STORE, mode), s = t.objectStore(STORE);
-    const out = fn(s);
-    t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
-    t.onerror = () => rej(t.error);
-  });
-}
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 export class CarRadio {
   constructor(audio) {
     this.audio = audio;
-    this.tracks = []; // { id, name, blob }
-    this.i = 0;
+    this.order = shuffle(SONGS.map((_, i) => i));
+    // Щедрик — першим, щоб одразу було чути, що це святкове радіо
+    this.order.splice(this.order.indexOf(0), 1); this.order.unshift(0);
+    this.k = 0;
+    this.dj = shuffle(DJ.slice()); this.dk = 0;
     this.on = true;
     this.active = false;
     this.el = null;
     this.vol = 0.3;
     this.onTrack = null;
-    this.ready = this.load();
+    this.item = null; // поточний файл { f, name, dj }
+    // пісні, додані гравцем у попередній версії, більше не потрібні
+    try { indexedDB.deleteDatabase('santa-radio'); } catch (e) { }
   }
 
-  async load() {
-    try {
-      this.db = await openDB();
-      const all = await tx(this.db, 'readonly', (s) => s.getAll());
-      this.tracks = (all || []).sort((a, b) => a.id - b.id);
-      this.i = Math.floor(Math.random() * Math.max(1, this.tracks.length));
-    } catch (e) { this.tracks = []; }
-  }
-
-  get count() { return this.tracks.length; }
-
-  // вибір файлів (викликати з обробника кліку)
-  pick() {
-    return new Promise((resolve) => {
-      const inp = document.createElement('input');
-      inp.type = 'file'; inp.accept = 'audio/*'; inp.multiple = true;
-      inp.style.display = 'none';
-      document.body.appendChild(inp);
-      inp.addEventListener('change', async () => {
-        const files = [...(inp.files || [])];
-        inp.remove();
-        let n = 0;
-        for (const f of files) {
-          const rec = { name: f.name.replace(/\.[^.]+$/, '').replace(/^y2mate\.com\s*-\s*/i, '').replace(/_/g, ' ').trim(), blob: f };
-          try { if (this.db) rec.id = await tx(this.db, 'readwrite', (s) => s.add(rec)); } catch (e) { }
-          if (rec.id === undefined) rec.id = Date.now() + n;
-          this.tracks.push(rec); n++;
-        }
-        resolve(n);
-      }, { once: true });
-      inp.click();
-    });
-  }
-
-  async clear() {
-    this.stop();
-    this.tracks = [];
-    try { if (this.db) await tx(this.db, 'readwrite', (s) => s.clear()); } catch (e) { }
-  }
+  get count() { return SONGS.length; }
 
   ensureEl() {
     if (this.el) return;
@@ -78,8 +43,8 @@ export class CarRadio {
     this.el = new Audio();
     this.el.preload = 'auto';
     this.el.setAttribute('playsinline', '');
-    this.el.addEventListener('ended', () => this.next());
-    this.el.addEventListener('error', () => { if (this.tracks.length > 1) this.next(); });
+    this.el.addEventListener('ended', () => this.advance());
+    this.el.addEventListener('error', () => { clearTimeout(this.et); this.et = setTimeout(() => this.advance(true), 1500); });
     // через WebAudio: на iPhone властивість volume не працює, а так голоси ще й приглушують радіо
     if (a.ctx) {
       try {
@@ -90,31 +55,41 @@ export class CarRadio {
     }
   }
 
-  load_(k) {
-    const t = this.tracks[k];
-    if (!t) return;
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = URL.createObjectURL(t.blob);
-    this.el.src = this.url;
-    this.cur = k;
-    this.onTrack && this.onTrack(t.name);
+  setItem(it) {
+    this.item = it;
+    this.el.src = 'assets/radio/' + it.f + '.mp3';
+    if (!it.dj) this.onTrack && this.onTrack(it.name);
   }
+  song() { const s = SONGS[this.order[this.k % this.order.length]]; return { f: s.f, name: s.name }; }
+
+  // наступний файл: після пісні інколи — вставка ді-джея
+  advance(skipDj = false) {
+    if (!this.el) return;
+    if (this.item && !this.item.dj) {
+      this.k++;
+      if (!skipDj && Math.random() < 0.45) { this.setItem({ f: this.dj[this.dk++ % this.dj.length], dj: true }); this.play(); return; }
+    }
+    this.setItem(this.song());
+    this.play();
+  }
+  play() { if (this.active) { const p = this.el.play(); if (p && p.catch) p.catch(() => { }); } }
 
   setVol(v, tc = 0.4) {
     if (this.gain) this.gain.gain.setTargetAtTime(v, this.audio.ctx.currentTime, tc);
-    else if (this.el) this.el.volume = v;
+    else if (this.el) this.el.volume = Math.min(1, v);
   }
+  setLevel(v) { this.vol = v; if (this.active) this.setVol(v, 0.1); }
 
   // викликати щокадру: inCar — гравець у авто
   update(inCar) {
-    const want = inCar && this.on && this.tracks.length > 0 && this.audio.ready;
+    const want = inCar && this.on && this.vol > 0.001 && this.audio.ready;
     if (want === this.active) return;
     this.active = want;
     if (want) {
       this.ensureEl();
-      if (this.cur !== this.i || !this.el.src) this.load_(this.i);
+      if (!this.item) this.setItem(this.song());
       this.setVol(this.vol, 0.5);
-      const p = this.el.play(); if (p && p.catch) p.catch(() => { });
+      this.play();
       this.audio.radioOn = true;
     } else this.stop();
   }
@@ -129,12 +104,12 @@ export class CarRadio {
     this.active = false;
   }
 
+  // кнопка 📻 / B — наступна пісня (без ді-джея)
   next() {
-    if (!this.tracks.length) return;
-    this.i = (this.cur === undefined ? this.i : this.cur + 1) % this.tracks.length;
-    if (!this.el) return;
-    this.load_(this.i);
-    if (this.active) { const p = this.el.play(); if (p && p.catch) p.catch(() => { }); }
+    if (!this.el) { this.k++; this.item = null; return; }
+    if (this.item && !this.item.dj) this.k++;
+    this.setItem(this.song());
+    this.play();
   }
 
   toggle() { this.on = !this.on; return this.on; }

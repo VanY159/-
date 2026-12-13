@@ -16,8 +16,9 @@ import { UI } from './ui.js';
 import { Story } from './story.js';
 import { Radio } from './radio.js';
 import { CarRadio } from './carradio.js';
+import { Missions } from './missions.js';
 import { makeOBB, obbFromVehicle, obbSet, obbVsBox, obbVsCircle, obbVsObb, resolveVehicleStatic, resolveVehicleNpc } from './collide.js';
-import { clamp, lerp, isTouch } from './util.js';
+import { clamp, lerp, isTouch, damp } from './util.js';
 
 const QUALITY = {
   'Висока': { name: 'Висока', scale: 1, traffic: 22, peds: 34, snow: 4500, lights: 6, mobile: false },
@@ -32,8 +33,16 @@ function loadQ() {
   return { ...QUALITY[n] };
 }
 
+// Встановлення як застосунок (PWA)
+let installEvt = null;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  try { navigator.serviceWorker.register('./sw.js').catch(() => { }); } catch (e) { }
+}
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _f = new THREE.Vector3(), _s = new THREE.Vector3(), _u = new THREE.Vector3();
-const BUMP_LINES = ['Ей! Ти що робиш?!', 'Куди преш?!', 'Права купив?!', 'Ну Санта, ну дає!', 'Обережно!', 'Моя машина!'];
+const BUMP_LINES = ['Ей! Ти що робиш?!', 'Куди преш?!', 'Права купив?!', 'Ну Санта, ну дає!', 'Обережно!', 'Моя машина!', 'Ти мені фару розбив!', 'Дивись на дорогу!', 'От баран!'];
 const POLICE_LINES = ['Порушуєте, громадянине! Цього разу — штраф.', 'Санта чи не Санта, а правила для всіх!', 'Документи, будь ласка. Штраф!'];
 
 class Game {
@@ -73,7 +82,10 @@ class Game {
     ui.loading(0.92, 'Машини й люди…');
     await new Promise((r) => setTimeout(r, 0));
     this.audio = new GameAudio();
+    this.settings = { voice: 1, sfx: 1, music: 1, radio: 0.3, vibro: true };
+    try { Object.assign(this.settings, JSON.parse(localStorage.getItem('sd_set') || '{}')); } catch (e) { }
     this.carRadio = new CarRadio(this.audio);
+    this.carRadio.vol = this.settings.radio;
     this.carRadio.onTrack = (n) => this.ui && this.ui.toast('📻 ' + n);
     this.veh = new Vehicle(this.world, CAR_TYPES.hero);
     this.hero = new HeroCar(scene, this.veh);
@@ -92,6 +104,7 @@ class Game {
     this.input = new Input(this.canvas);
     this.story = new Story(this);
     this.story.setup();
+    this.missions = new Missions(this);
     this.lightPool();
     this.carShadow();
     ui.buildMapCache(this.world);
@@ -122,9 +135,15 @@ class Game {
     this.ui.setHud(false);
     const a = await this.ui.title({
       canContinue: !!this.story.load(), quality: this.q.name,
+      canInstall: () => !!installEvt || (isIOS && !standalone),
+      install: async () => {
+        if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; return r && r.outcome === 'accepted'; }
+        this.ui.toast('📲 iPhone: «Поділитися» → «На екран Додому»'); return false;
+      },
       toggleQuality: () => this.cycleQuality(),
     });
     this.audio.init();
+    this.audio.setLevels(this.settings);
     this.audio.music.setMode('calm');
     if (this.input.touch) toggleFullscreen(true);
     this.input.requestLock();
@@ -261,12 +280,12 @@ class Game {
         this.story.stats.crashes++;
         if (d.imp > 3 && Math.random() < 0.7) {
           const t = BUMP_LINES[(Math.random() * BUMP_LINES.length) | 0];
-          au.say(t, { pitch: 0.8 + Math.random() * 0.5, pos: _v.set(d.car.x, 1.4, d.car.z), vo: 'm' });
+          au.say(t, { pitch: 0.8 + Math.random() * 0.5, pos: _v.set(d.car.x, 1.4, d.car.z), vo: Math.random() < 0.65 ? 'm' : 'f' });
           ui.bubble({ position: new THREE.Vector3(d.car.x, d.car.y - 0.6, d.car.z), kid: false }, t, 2.5);
         }
       }
       if (type === 'wanted') {
-        if (d.reason === 'escaped') { ui.toast('Ти відірвався від поліції!', 'good'); au.play('ding'); }
+        if (d.reason === 'escaped') { ui.toast('Ти відірвався від поліції!', 'good'); au.play('ding'); this.missions.onEscape(); }
         else if (d.reason === 'police') ui.toast('Ти протаранив поліцію!', 'bad');
         else if (d.reason === 'witness') ui.toast('📞 Свідок здав тебе поліції!', 'bad');
         else if (d.reason === 'chase') ui.toast('Погоня затягнулась — більше патрулів!', 'bad');
@@ -418,8 +437,8 @@ class Game {
         vi.throttle = inp.throttle; vi.brake = inp.brake; vi.steer = inp.steer; vi.handbrake = inp.hand;
         if (inp0.hit('KeyF')) this.exitCar();
         if (inp0.hit('KeyB')) {
-          if (!this.carRadio.count) this.ui.toast('📻 Додай свої пісні: Пауза → «Додати пісні»');
-          else if (!this.carRadio.on) { this.carRadio.on = true; } else this.carRadio.next();
+          if (!this.carRadio.on) { this.carRadio.on = true; } else this.carRadio.next();
+          if (this.carRadio.vol < 0.01) this.ui.toast('📻 Радіо вимкнене: Пауза → повзунок «Радіо»');
         }
         if (inp0.hit('KeyH')) { this.audio.play('horn', { dur: 0.5 }); this.honked = 1; }
         if (inp0.hit('KeyR')) this.resetCar();
@@ -440,6 +459,7 @@ class Game {
     this.traffic.update(dt, { px: ppos.x, pz: ppos.z, pvx: pvel.x, pvz: pvel.z, inCar: player.inCar, veh: veh, peds: this.peds.list, pspeed: player.inCar ? veh.speed : player.speed });
     this.peds.update(dt, { px: ppos.x, pz: ppos.z, inCar: player.inCar, veh, vehObb: this.obbP, vehSpeed: veh.speed, traffic: this.traffic, heroLit: this.hero.garlandProgress > 0.5, mission: story.stage === 'delivery' });
     story.update(dt, inp);
+    this.missions.update(dt);
     // ефекти
     this.vehicleFx(dt);
     this.fx.puffs.update(dt);
@@ -466,7 +486,9 @@ class Game {
     veh.events.length = 0;
     // світ
     this.world.update(this.time);
-    this.fx.snow.update(this.time, this.camera);
+    this.weather(dt, ppos);
+    this.damageUpdate(dt);
+    this.fx.snow.update(this.time, this.camera, this.storm);
     this.updateSkyPos();
     this.updateLights(dt, ppos);
     this.pointScale();
@@ -485,16 +507,75 @@ class Game {
     this.ui.updateBubbles(dt, this.camera);
   }
 
+  // Ближче до півночі: хуртовина густішає, туман ближчає, над містом частішають салюти
+  weather(dt, ppos) {
+    const st = this.story;
+    let k = 0;
+    if (st.stage === 'delivery') k = clamp(1 - st.timeLeft / 330, 0, 1);
+    else if (st.stage === 'free') k = 0.35;
+    this.storm = damp(this.storm || 0, st.stage === 'delivery' ? k * k : 0.1, 0.5, dt);
+    const f = this.scene.fog;
+    if (f) { f.near = 90 - this.storm * 45; f.far = 460 - this.storm * 210; }
+    // салюти: під час доставки — дедалі частіше, у вільній їзді — зрідка
+    const rate = st.stage === 'delivery' ? (k > 0.45 ? (k - 0.45) * 1.6 : 0) : st.stage === 'free' ? 0.12 : 0;
+    this.audio.ambience(st.stage === 'delivery' ? Math.max(0, k - 0.3) * 1.2 : st.stage === 'free' ? 0.25 : 0);
+    if (rate > 0 && !st.cut && Math.random() < rate * dt) {
+      const a = Math.random() * Math.PI * 2, r = 70 + Math.random() * 120;
+      const x = ppos.x + Math.cos(a) * r, z = ppos.z + Math.sin(a) * r, y = 35 + Math.random() * 30;
+      const cols = [[[1, 0.3, 0.3], [1, 0.8, 0.3]], [[0.3, 0.6, 1], [1, 1, 1]], [[0.4, 1, 0.5], [1, 0.9, 0.3]], [[1, 0.4, 1], [0.6, 0.4, 1]]][(Math.random() * 4) | 0];
+      this.fx.sparks.burst(x, y, z, 120, 14, cols.map((c) => c.map((v) => v * 3)), 0.5, 2.0, 4, 0);
+      this.audio.play('firework', { pos: _v.set(x, y, z), ref: 40, roll: 0.6 });
+      this.peds.fireworks(x, z);
+    }
+    if (st.stage === 'delivery' && !this.dogT) this.dogT = 20;
+    if (this.dogT && (this.dogT -= dt) <= 0) { this.dogT = 25 + Math.random() * 30; if (!st.cut) this.audio.play('dog', { pos: _v.set(ppos.x + (Math.random() - 0.5) * 60, 1, ppos.z + (Math.random() - 0.5) * 60) }); }
+  }
+
+  // Пошкодження кузова від ударів; ремонт — біля гаража №13
+  addDamage(imp) {
+    if (this.story.cut || this.story.stage === 'intro') return;
+    const was = this.hero.damage;
+    this.hero.damage = Math.min(1, was + (imp - 2.5) / 45);
+    if (was < 0.6 && this.hero.damage >= 0.6) this.ui.toast('🔧 Авто сильно побите — відремонтуй у гаражі №13');
+  }
+  damageUpdate(dt) {
+    const h = this.hero, v = this.veh, G = this.world.places.garage;
+    if (h.damage > 0.65 && v.engineOn && !v.frozen) {
+      this.smokeT = (this.smokeT || 0) - dt;
+      if (this.smokeT <= 0) {
+        this.smokeT = 0.12 / h.damage;
+        v.getBasis(_s, _u, _f);
+        this.fx.puffs.emit(v.pos.x + _f.x * 1.9, v.pos.y + 0.7, v.pos.z + _f.z * 1.9, _f.x * 0.3, 1.2, _f.z * 0.3, 0.45, 1.4, 1.6, 0.35, 0.55);
+      }
+    }
+    const st = this.story.stage;
+    if (h.damage > 0.03 && this.player.inCar && (st === 'toGrandpa' || st === 'free' || st === 'delivery') && Math.hypot(v.pos.x - G.x, v.pos.z - (G.z0 - 3)) < 7 && v.speed < 1.5) {
+      this.repairT = (this.repairT || 0) + dt;
+      this.ui.setPrompt('🔧 Ремонт…', Math.min(1, this.repairT / 2));
+      if (Math.random() < dt * 6) this.audio.play(Math.random() < 0.5 ? 'clamp' : 'spark');
+      if (this.repairT >= 2) { h.damage = 0; this.repairT = 0; this.ui.toast('🔧 Авто як нове!', 'good'); this.audio.play('ding'); }
+    } else this.repairT = 0;
+  }
+
+  saveSettings() { try { localStorage.setItem('sd_set', JSON.stringify(this.settings)); } catch (e) { } }
+
   openPause() {
     this.paused = true;
     this.input.exitLock();
     this.ui.pause({
       music: this.audio.musicOn, quality: this.q.name, canRetry: this.story.stage === 'delivery',
-      radioName: () => (!this.carRadio.count ? 'немає пісень' : this.carRadio.on ? `увімк. (${this.carRadio.count})` : 'вимк.'),
-      radioCount: () => this.carRadio.count,
-      radioToggle: () => this.carRadio.toggle(),
-      radioAdd: () => this.carRadio.pick().then((n) => { if (n) this.ui.toast(`📻 Додано пісень: ${n}`); }),
-      radioClear: () => this.carRadio.clear(),
+      vol: this.settings,
+      setVol: (k, v) => {
+        this.settings[k] = v;
+        if (k === 'radio') this.carRadio.setLevel(v); else this.audio.setLevels(this.settings);
+        if (k === 'voice') this.audio.say('Привіт!', { male: true });
+        if (k === 'sfx') this.audio.play('ding');
+        this.saveSettings();
+      },
+      vibro: () => this.settings.vibro, toggleVibro: () => { this.settings.vibro = !this.settings.vibro; this.saveSettings(); if (this.settings.vibro && navigator.vibrate) navigator.vibrate(80); return this.settings.vibro; },
+      canSave: this.story.stage !== 'intro' && !this.story.cut,
+      save: () => { this.story.save(); this.ui.toast('💾 Гру збережено', 'good'); },
+      records: () => this.missions,
       touch: this.input.touch, ctlName: () => (this.input.ctl === 'arrows' ? 'стрілки' : 'джойстик'), toggleCtl: () => this.input.setCtl(this.input.ctl === 'arrows' ? 'stick' : 'arrows'),
       toggleMusic: () => { this.audio.setMusic(!this.audio.musicOn); return this.audio.musicOn; },
       toggleQuality: () => this.cycleQuality(),
@@ -516,6 +597,7 @@ class Game {
     if (s.garageMarker && s.garageMarker.visible) m.push({ x: s.G.x, z: s.G.z0 - 2, type: 'target' });
     if (s.gpMarker && (s.gpMarker.visible || s.stage === 'intro')) m.push({ x: s.gpRing.x, z: s.gpRing.z, type: 'grandpa' });
     for (const t of s.targets) m.push({ x: t.x, z: t.z, type: t.done ? 'done' : 'gift' });
+    if (this.missions) this.missions.markers(m);
     return m;
   }
 
@@ -575,6 +657,10 @@ class Game {
     const k = clamp(imp / 14, 0, 1);
     this.audio.play('crash', { pos: _v.set(x, y, z), k });
     this.rig.shake(0.3 + k * 1.2);
+    if (imp > 9) this.audio.play('glass', { pos: _v.set(x, y, z), k });
+    if (imp > 3 && this.settings.vibro && navigator.vibrate) { try { navigator.vibrate(Math.min(260, 25 + imp * 14)); } catch (e) { } }
+    if (imp > 5 && this.peds) this.peds.crashNear(x, z, imp);
+    if (imp > 2.5 && this.addDamage) this.addDamage(imp, x, z);
     if (imp > 4) this.fx.sparks.burst(x, y, z, Math.round(10 + k * 40), 4 + k * 6, [[3, 2.2, 0.8], [3, 1.4, 0.4]], 0.08, 0.6, 9.8, 1.5);
     if (imp > 3) this.fx.puffs.emit(x, y, z, nx * 1.5, 0.6, nz * 1.5, 0.5, 1.2, 1.4, 0.7, 0.5);
     if (imp > 7) {

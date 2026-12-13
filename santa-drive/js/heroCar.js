@@ -20,9 +20,10 @@ function dirtyMaterial(color, dirtColor, uniforms, extra = {}) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uDirt = uniforms.uDirt;
     sh.uniforms.uDirtCol = { value: new THREE.Color(dirtColor) };
+    sh.uniforms.uDmg = uniforms.uDmg;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vOP; uniform float uDirt; uniform vec3 uDirtCol;\n' + NOISE)
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOP; uniform float uDirt; uniform vec3 uDirtCol; uniform float uDmg;\n' + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
           float n = fb3(vOP * vec3(3.2, 4.0, 3.2));
@@ -31,6 +32,13 @@ function dirtyMaterial(color, dirtColor, uniforms, extra = {}) {
           float m = smoothstep(0.0, 0.18, d);
           vec3 dc = uDirtCol * (0.75 + 0.5 * n3(vOP * 17.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, dc, m * 0.92);
+          // пошкодження: вм'ятини (темні плями) і подряпини (світлі риски)
+          float dn = fb3(vOP * vec3(1.7, 2.3, 1.7) + 4.0);
+          float dent = smoothstep(0.62, 0.7, dn + uDmg * 0.42 - 0.42) * step(0.01, uDmg);
+          diffuseColor.rgb *= 1.0 - dent * 0.45;
+          float sc = n3(vec3(vOP.x * 2.0, vOP.y * 40.0 + vOP.z * 6.0, vOP.z * 2.0));
+          float scr = smoothstep(0.86, 0.9, sc) * smoothstep(0.5, 0.75, dn + uDmg * 0.5 - 0.3) * step(0.01, uDmg);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.8, 0.76), scr * 0.8);
         }`);
   };
   m.customProgramCacheKey = () => 'dirty' + dirtColor;
@@ -238,7 +246,7 @@ export class HeroCar {
     this.body = new THREE.Group();
     this.body.position.y = -veh.rideH;
     this.group.add(this.body);
-    this.u = { uDirt: { value: 1 } };
+    this.u = { uDirt: { value: 1 }, uDmg: { value: 0 } };
     this.mats = {
       paint: dirtyMaterial(0x9ea5af, 0x6a5b48, this.u),
       glass: dirtyMaterial(0x1a2330, 0x8a8170, this.u, { emissive: new THREE.Color(0x05080f) }),
@@ -342,6 +350,8 @@ export class HeroCar {
   }
 
   set dirt(v) { this.u.uDirt.value = v; }
+  set damage(v) { this.u.uDmg.value = v; }
+  get damage() { return this.u.uDmg.value; }
   get dirt() { return this.u.uDirt.value; }
   setFlat(i, v) { this.wheelObjs[i].flat = v; }
   setGarland(k) {

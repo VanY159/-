@@ -43,3 +43,8 @@ firework2     212683  Firework Explosion 3
 yay           563845  yay.mp3
 radio_in      524205  Radio Sign Off / Squelch
 radio_out     321906  Walkie Talkie - Roger Beep
+
+Додано (Freesound, CC0):
+scream_f1 220814 · scream_f2 670315 · scream_f3 222585 · scream_m1 222582 · scream_m2 219814 · scream_m3 221544
+gasp1 264376 · gasp2 171942 · laugh1 184616 · laugh2 365632 · dog1 277058 · dog2 485961
+bells1 480014 · fwdist 434225 · glass1 233607 · pass1 462862

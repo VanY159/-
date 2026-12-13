@@ -6,7 +6,9 @@ import { clamp, lerp } from './util.js';
 const SFX_FILES = ['eng_idle', 'eng_load', 'skid', 'wind', 'scrape', 'siren_police', 'siren_amb', 'crank', 'roar', 'door1', 'door2', 'horn',
   'crash_big', 'crash_mid1', 'crash_mid2', 'crash_low1', 'crash_low2', 'thump1', 'thump2', 'hit', 'step1', 'step2', 'step3', 'step4', 'step5', 'step6',
   'jump', 'garage', 'pump1', 'pour', 'scrub', 'clamp', 'spark', 'whoosh', 'gift', 'ding', 'stars', 'jingle1', 'jingle2', 'jingle3', 'fail', 'pop',
-  'ui', 'tick', 'firework1', 'firework2', 'yay', 'radio_in', 'radio_out'];
+  'ui', 'tick', 'firework1', 'firework2', 'yay', 'radio_in', 'radio_out',
+  'scream_f1', 'scream_f2', 'scream_f3', 'scream_m1', 'scream_m2', 'scream_m3', 'gasp1', 'gasp2', 'laugh1', 'laugh2', 'dog1', 'dog2',
+  'bells1', 'fwdist', 'glass1', 'pass1'];
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
@@ -435,12 +437,26 @@ export class GameAudio {
     else P.setPosition(pos.x, pos.y, pos.z);
   }
 
+  // Далекі салюти над містом (наростають до півночі)
+  ambience(level) {
+    if (!this.ready || !this.smp.fwdist) return;
+    if (!this.fwLoop) {
+      const c = this.ctx, src = c.createBufferSource(); src.buffer = this.smp.fwdist[0]; src.loop = true;
+      const g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(this.sfx); src.start();
+      this.fwLoop = { src, g, lv: 0 };
+    }
+    if (Math.abs(level - this.fwLoop.lv) > 0.02) { this.fwLoop.lv = level; this.fwLoop.g.gain.setTargetAtTime(level * 0.35, this.ctx.currentTime, 1.5); }
+  }
+
   // ---------- рація поліції ----------
   // Шипіння ефіру + «чірп» на початку/в кінці, голос — синтез мови (або «бурмотіння» через фільтр рації)
   radio(text, o = {}) {
     if (!this.ready) return 0;
     const c = this.ctx, t = c.currentTime;
-    const dur = 0.9 + text.length * 0.058;
+    const want = o.disp ? 'disp' : 'pat';
+    const chain = this.voChain(text, want);
+    const ready = chain && chain.every((e) => this.voBuf.has(e.f));
+    const dur = ready ? chain.reduce((a, e) => a + this.voBuf.get(e.f).duration / 1.04 + 0.04, 0.15) : 0.9 + text.length * 0.058;
     const bus = c.createGain(); bus.gain.value = 0.55; bus.connect(this.sfx);
     const chirp = (at, f0, f1) => {
       const os = c.createOscillator(); os.type = 'square';
@@ -458,7 +474,17 @@ export class GameAudio {
     if (this.smp.radio_out) { hiss(t + dur + 0.1, 0.1, 0.08); this.smpPlay('radio_out', bus, 0.45, 1, 0, 0, dur + 0.12); }
     else { hiss(t + dur + 0.1, 0.22, 0.13); chirp(t + dur + 0.12, 1650, 1100); }
     // голос
-    this.say(text, { pitch: o.pitch || 0.85, rate: 1.12, important: true, radio: true, volume: 0.95 });
+    if (ready) {
+      // записаний голос диспетчера/патруля, фрагменти один за одним
+      this.radioUntil = performance.now() + dur * 1000 + 300;
+      const fx = this.radioFx(); let at = t + 0.15;
+      for (const e of chain) {
+        const s = c.createBufferSource(); s.buffer = this.voBuf.get(e.f); s.playbackRate.value = 1.04;
+        const g = c.createGain(); g.gain.value = 1.15; s.connect(g); g.connect(fx); s.start(at);
+        at += s.buffer.duration / 1.04 + 0.04;
+      }
+      this.lastSay = performance.now();
+    } else this.say(text, { pitch: o.pitch || 0.85, rate: 1.12, important: true, radio: true, volume: 0.95, vo: want });
     return dur + 0.4;
   }
 
@@ -564,6 +590,20 @@ export class GameAudio {
       case 'crank': return !!(S.crank && P('crank', 0.7, 1, rnd(0, Math.max(0, S.crank[0].duration - (o.dur || 1.2) - 0.1)), o.dur || 1.2));
       case 'crankFail': return !!(S.crank && P('crank', 0.7, 0.92, rnd(0, 1), 0.6));
       case 'roar': return !!P('roar', 0.75);
+      // живі емоції перехожих (записи людей, CC0)
+      case 'scream': {
+        const g = o.male && !o.kid ? 'scream_m' : 'scream_f';
+        if (!S[g]) return false;
+        if (performance.now() - (this.screamT || 0) < 900) return true;
+        this.screamT = performance.now();
+        return !!P(g, o.loud ? 0.75 : 0.55, o.kid ? rnd(1.18, 1.3) : rnd(0.94, 1.08));
+      }
+      case 'gasp': return !!P('gasp', 0.55, o.male ? rnd(0.88, 0.95) : rnd(0.98, 1.08));
+      case 'laugh': return !!P('laugh', 0.45, rnd(0.95, 1.1));
+      case 'dog': return !!P('dog', 0.35, rnd(0.85, 1.15));
+      case 'bells': return !!this.smpPlay('bells', this.sfx, 0.5);
+      case 'glass': return !!P('glass', 0.5 * clamp(k, 0.3, 1), rnd(0.9, 1.15));
+      case 'pass': return !!P('pass', 0.32 * clamp(k, 0.3, 1), rnd(0.9, 1.1));
     }
     return false;
   }
@@ -600,7 +640,29 @@ export class GameAudio {
     const list = this.vo[GameAudio.norm(text)];
     if (!list) return null;
     const want = o.vo || (o.male ? 'm' : 'f');
-    return list.find((x) => x.v === want) || list[0];
+    const m = list.filter((x) => x.v === want);
+    if (!m.length) return o.vo === 'disp' || o.vo === 'pat' ? null : list[0];
+    // не повторювати той самий запис двічі поспіль
+    let e = m[(Math.random() * m.length) | 0];
+    if (m.length > 1 && e.f === this.voLastF) e = m[(m.indexOf(e) + 1) % m.length];
+    this.voLastF = e.f;
+    return e;
+  }
+  // Склеювання фрази з фрагментів (рація: «Бачу підозрюваного» + «на Сніжній вулиці» + …)
+  voChain(text, want) {
+    if (!this.vo) return null;
+    const w = GameAudio.norm(text).split(' ').filter(Boolean), out = [];
+    for (let i = 0; i < w.length;) {
+      let hit = null, n = 0;
+      for (let j = w.length; j > i; j--) {
+        const l = this.vo[w.slice(i, j).join(' ')];
+        const e = l && l.find((x) => x.v === want);
+        if (e) { hit = e; n = j - i; break; }
+      }
+      if (!hit) return null;
+      out.push(hit); i += n;
+    }
+    return out.length ? out : null;
   }
   // повертає тривалість репліки (с) або -1, якщо її пропущено
   playVO(e, o = {}) {
@@ -724,12 +786,21 @@ export class GameAudio {
     }
   }
 
+  // повзунки гучності (0..1): голоси, звуки, музика
+  setLevels(lv) {
+    this.lv = { voice: lv.voice, sfx: lv.sfx, music: lv.music };
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    this.voiceBus.gain.setTargetAtTime(1.5 * lv.voice, t, 0.05);
+    this.sfx.gain.setTargetAtTime(0.72 * lv.sfx, t, 0.05);
+    this.mvLast = -1;
+  }
   setMusic(on) { this.musicOn = on; if (this.ready) this.musicBus.gain.setTargetAtTime(on ? 0.24 : 0, this.ctx.currentTime, 0.3); }
   update(dt) {
     if (!this.ready) return;
     if (this.music) this.music.update();
     // коли в авто грає радіо — власна музика гри стихає
-    const mv = this.musicOn && !this.radioOn ? 0.24 : 0;
+    const mv = this.musicOn && !this.radioOn ? 0.24 * (this.lv ? this.lv.music : 1) : 0;
     if (mv !== this.mvLast) { this.mvLast = mv; this.musicBus.gain.setTargetAtTime(mv, this.ctx.currentTime, 0.4); }
   }
 }
