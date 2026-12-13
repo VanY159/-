@@ -373,7 +373,7 @@ export class UI {
     c.width = c.height = S;
     const g = c.getContext('2d');
     const R = 700, sc = S / (2 * R);
-    const tx = (x) => (x + R) * sc, tz = (z) => (R - z) * sc;
+    const tx = (x) => (x + R) * sc, tz = (z) => (z + R) * sc; // північ (−z) — угорі, як у 3D-світі (без дзеркала)
     g.fillStyle = '#dfe8f7'; g.fillRect(0, 0, S, S);
     // ліс
     g.fillStyle = '#c7d6c9';
@@ -383,10 +383,10 @@ export class UI {
     // квартали
     for (const l of world.pedLoops) {
       g.fillStyle = '#cfd8ea';
-      g.fillRect(tx(l.cx - 53), tz(l.cz + 53), 106 * sc, 106 * sc);
+      g.fillRect(tx(l.cx - 53), tz(l.cz - 53), 106 * sc, 106 * sc);
     }
     g.fillStyle = '#b9c7e3';
-    for (const h of world.houses) { g.fillRect(tx(h.x - h.w / 2), tz(h.z + h.d / 2), h.w * sc, h.d * sc); }
+    for (const h of world.houses) { g.fillRect(tx(h.x - h.w / 2), tz(h.z - h.d / 2), h.w * sc, h.d * sc); }
     const P = world.places;
     const spot = (p, col, r = 30) => { if (!p) return; g.fillStyle = col; g.beginPath(); g.arc(tx(p.x), tz(p.z), r * sc, 0, Math.PI * 2); g.fill(); };
     spot(P.park, '#bfe0c4', 45); spot(P.square, '#f6e2a8', 30);
@@ -396,10 +396,10 @@ export class UI {
       for (const a of world.alleys) {
         const cx = Math.round((a[0] + a[1]) / 2 / 120 - 0.5) * 120 + 60, cz = Math.round((a[2] + a[3]) / 2 / 120 - 0.5) * 120 + 60;
         const k = cx + ',' + cz;
-        if (!seen.has(k)) { seen.add(k); g.fillStyle = '#a99a94'; g.fillRect(tx(cx - 48), tz(cz + 48), 96 * sc, 96 * sc); }
+        if (!seen.has(k)) { seen.add(k); g.fillStyle = '#a99a94'; g.fillRect(tx(cx - 48), tz(cz - 48), 96 * sc, 96 * sc); }
       }
       g.fillStyle = '#6f788c';
-      for (const a of world.alleys) g.fillRect(tx(a[0]), tz(a[3]), (a[1] - a[0]) * sc, (a[3] - a[2]) * sc);
+      for (const a of world.alleys) g.fillRect(tx(a[0]), tz(a[2]), (a[1] - a[0]) * sc, (a[3] - a[2]) * sc);
     }
     // дороги
     g.strokeStyle = '#5b6478'; g.lineCap = 'round'; g.lineJoin = 'round';
@@ -410,7 +410,7 @@ export class UI {
       g.stroke();
     }
     // гаражі
-    if (P.garage) { g.fillStyle = '#a4453a'; g.fillRect(tx(-478), tz(31), 74 * sc, 9 * sc); g.fillStyle = '#5b6478'; g.fillRect(tx(-485), tz(21), 90 * sc, 14 * sc); }
+    if (P.garage) { g.fillStyle = '#a4453a'; g.fillRect(tx(-478), tz(22), 74 * sc, 9 * sc); g.fillStyle = '#5b6478'; g.fillRect(tx(-485), tz(7), 90 * sc, 14 * sc); }
     this.mapCache = { c, sc, R, S, tx, tz };
   }
 
@@ -440,13 +440,13 @@ export class UI {
     g.clearRect(0, 0, W, W);
     g.beginPath(); g.arc(W / 2, W / 2, W / 2 - 3, 0, Math.PI * 2); g.clip();
     g.translate(W / 2, W / 2);
-    g.rotate(camYaw - Math.PI);
+    g.rotate(camYaw + Math.PI);
     g.scale(zoom, zoom);
     g.drawImage(M.c, -M.tx(px), -M.tz(pz));
     g.restore();
     const toS = (x, z) => {
-      const dx = (x - px) * M.sc * zoom, dz = -(z - pz) * M.sc * zoom;
-      const a = camYaw - Math.PI;
+      const dx = (x - px) * M.sc * zoom, dz = (z - pz) * M.sc * zoom;
+      const a = camYaw + Math.PI;
       const rx = dx * Math.cos(a) - dz * Math.sin(a), rz = dx * Math.sin(a) + dz * Math.cos(a);
       let sx = W / 2 + rx, sy = W / 2 + rz;
       const ddx = sx - W / 2, ddy = sy - W / 2, d = Math.hypot(ddx, ddy), lim = W / 2 - 14;
@@ -471,7 +471,7 @@ export class UI {
     for (const p of police) { const [x, y] = toS(p.x, p.z); this.icon(g, x, y, 'police'); }
     if (carPos) { const [x, y] = toS(carPos.x, carPos.z); this.icon(g, x, y, 'car', 0.8); }
     // гравець — стрілка
-    g.save(); g.translate(W / 2, W / 2); g.rotate(-(heading - camYaw));
+    g.save(); g.translate(W / 2, W / 2); g.rotate(camYaw - heading);
     g.fillStyle = '#ffd21f'; g.strokeStyle = '#111'; g.lineWidth = 3;
     g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.stroke(); g.fill();
     g.restore();
@@ -488,10 +488,10 @@ export class UI {
     this.mapWrap.classList.toggle('red', !!red);
     // північ
     const n = $('.north', this.mapWrap);
-    const a = camYaw - Math.PI;
+    const a = camYaw + Math.PI;
     if (this.mapRDirty) { const sz = this.mapWrap.clientWidth; if (sz) { this.mapR = sz * 0.436; this.mapRDirty = false; } }
     const R = this.mapR;
-    n.style.transform = `translate(${-Math.sin(a) * R}px, ${-Math.cos(a) * R}px)`;
+    n.style.transform = `translate(${Math.sin(a) * R}px, ${-Math.cos(a) * R}px)`;
   }
 
   toggleBigMap(v, state) {

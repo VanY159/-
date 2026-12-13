@@ -607,7 +607,8 @@ class Game {
     this.mapT = 2;
     const police = this.traffic.cars.filter((c) => c.siren === 'police');
     const heading = this.player.inCar ? this.veh.yaw : this.player.yaw;
-    this.ui.drawMinimap(ppos.x, ppos.z, heading, this.rig.yaw, this.mapMarkers(), police, this.player.inCar ? null : this.veh.pos, this.traffic.police.radar());
+    this.camera.getWorldDirection(_w);
+    this.ui.drawMinimap(ppos.x, ppos.z, heading, Math.atan2(_w.x, _w.z), this.mapMarkers(), police, this.player.inCar ? null : this.veh.pos, this.traffic.police.radar());
   }
 
   fadeUpdate(dt) {

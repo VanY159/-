@@ -37,7 +37,7 @@ export class Police {
   where(x, z) { return this.world.placeName(x, z); }
   dir(vx, vz) {
     if (Math.hypot(vx, vz) < 2.5) return '';
-    const a = Math.atan2(vx, vz); // 0 = північ (+z), π/2 = схід (+x)
+    const a = Math.atan2(vx, -vz); // 0 = північ (−z), π/2 = схід (+x) — як на мапі
     return ', рухається ' + DIRS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
   }
   units() { return this.tr.cars.filter((c) => c.variant === 'police' && c.siren && c.chase); }
