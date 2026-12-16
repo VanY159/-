@@ -699,22 +699,96 @@ function toast(t, key, cool = 3) {
 let hudT = 0;
 function updateHUD() {
   $('sMoney').textContent = S.money.toLocaleString('uk-UA');
-  $('sRate').textContent = S.reviews.length ? rating().toFixed(1) : '—';
-  $('sChecks').textContent = S.checks; $('sSold').textContent = S.sold; $('sDeliv').textContent = S.delivered;
   const m = 9 * 60 + Math.floor(S.time / DAY_LEN * 9 * 60);
   $('cTime').textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  $('cGoal').textContent = `План дня: доставлено ${S.delivered} / ${DAY_GOAL}`;
+  $('cGoal').textContent = `${S.delivered}/${DAY_GOAL}`;
   $('cBar').style.width = Math.min(100, S.delivered / DAY_GOAL * 100) + '%';
-  $('dPct').textContent = Math.round(van.dirt * 100) + '%'; $('dBar').style.width = van.dirt * 100 + '%';
+  // підказки з'являються лише тоді, коли потрібні
+  const dirty = van.dirt >= 0.35;
+  $('dirt').style.display = dirty ? 'block' : 'none';
+  if (dirty) $('dPct').textContent = Math.round(van.dirt * 100) + '%';
   const act = S.orders.filter(o => o.state !== 'done');
-  $('oList').innerHTML = act.length ? act.map(o => o.state === 'making'
-    ? `<div class="o"><span>#${o.id} ${o.name}</span><span>🛠 ${Math.ceil(o.readyAt - S.time)}с</span></div>`
-    : `<div class="o ready"><span>#${o.id} ${o.name}</span><span>📦 везти!</span></div>`).join('') : '<div class="o" style="border:0;color:#8a98a3">поки немає</div>';
+  $('orders').style.display = act.length ? 'block' : 'none';
+  $('orders').innerHTML = act.slice(0, 4).map(o => o.state === 'making'
+    ? `<div class="o"><span>🛠 ${esc(o.name)}</span><span>${Math.max(0, Math.ceil(o.readyAt - S.time))}с</span></div>`
+    : `<div class="o ready"><span>📦 ${esc(o.name)}</span><span>везти!</span></div>`).join('');
+  if (menuOpen()) renderMenu(true);
 }
+
+// ---------------------------------------------------------------- меню
+const CAMS = ['за бусом', 'близько', 'згори'];
+const menuOpen = () => $('menu').style.display === 'flex';
+let menuPrev = null, menuConfirm = false, menuSig = '';
+function openMenu() {
+  if (menuOpen() || S.mode === 'title') return;
+  menuConfirm = false; menuSig = '';
+  for (const k in keys) keys[k] = false; document.querySelectorAll('#touch button.on').forEach(b => b.classList.remove('on'));
+  if (NET.role === 'solo' && S.mode === 'drive') { menuPrev = S.mode; S.mode = 'menu'; }   // сам — пауза
+  $('menu').style.display = 'flex'; renderMenu();
+}
+function closeMenu() {
+  if (!menuOpen()) return;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  $('menu').style.display = 'none';
+  if (menuPrev && S.mode === 'menu') S.mode = menuPrev;
+  menuPrev = null;
+}
+function renderMenu(soft) {
+  const players = [{ n: NET.n, name: myName(), me: true }, ...rems().map(r => ({ n: r.n, name: r.name }))].sort((a, b) => a.n - b.n);
+  const act = S.orders.filter(o => o.state !== 'done');
+  // м'яке оновлення (раз на секунду) — лише якщо щось змінилось і людина не друкує ім'я
+  const sig = JSON.stringify([S.money, S.checks, S.sold, S.delivered, S.reviews.length, act.map(o => o.state + Math.ceil(o.readyAt - S.time)), players, NET.role, NET.open, muted, S.camMode, menuConfirm]);
+  if (soft && (sig === menuSig || document.activeElement === $('mName'))) return;
+  menuSig = sig;
+  const coop = NET.role === 'solo'
+    ? `<button class="sec" id="mHost">👥 Грати з друзями — створити гру</button><div class="muted">Отримаєш код і посилання. До гри можуть приєднатися до ${MAX_PLAYERS - 1} друзів — без реєстрації.</div>`
+    : `<div class="code">${esc(NET.code)}</div>
+       ${NET.role === 'host' && players.length < MAX_PLAYERS ? '<button class="sec" id="mInvite">📋 Посилання для друзів</button>' : ''}
+       <div class="list" style="margin-top:8px">${players.map(p => `<div><span class="dot" style="background:${PCOL[(p.n - 1) % 8]}"></span>${esc(p.name)}${p.me ? ' <span class="r">це ти</span>' : ''}</div>`).join('')}</div>
+       <div class="muted">${NET.role === 'host' ? `Гравців: ${players.length} з ${MAX_PLAYERS}. Ти — хост: гроші, час і замовлення спільні для всіх.` : (NET.open ? 'Ти в грі ✅' : 'З’єднуємось…')}</div>`;
+  $('menuBody').innerHTML = `
+    <button class="primary" id="mResume" style="margin-top:0">▶ Продовжити</button>
+    <div class="sec"><h3>Сьогодні</h3><div class="mgrid">
+      <div><b>${S.reviews.length ? rating().toFixed(1) : '—'}</b>⭐ рейтинг</div><div><b>${S.checks}</b>👁 перевірок</div>
+      <div><b>${S.sold}</b>👓 продано</div><div><b>${S.delivered}/${DAY_GOAL}</b>📦 доставок</div></div></div>
+    <div class="sec"><h3>Замовлення</h3><div class="list">${act.length ? act.map(o => o.state === 'making'
+      ? `<div>🛠 ${esc(o.name)}<span class="r">готово через ${Math.max(0, Math.ceil(o.readyAt - S.time))} с</span></div>`
+      : `<div>📦 ${esc(o.name)}<span class="r">готове — везти!</span></div>`).join('') : '<div style="color:#8a98a3">поки немає</div>'}</div></div>
+    <div class="sec"><h3>Кооператив</h3>${coop}</div>
+    <div class="sec"><h3>Твоє ім’я</h3><div class="namerow" style="margin-top:0"><input id="mName" maxlength="14" placeholder="Напр. Оля" value="${esc(cleanName($('pName').value))}" autocomplete="nickname" enterkeyhint="done"></div></div>
+    <div class="sec"><h3>Налаштування</h3><div class="opts">
+      <button id="mSound">${muted ? '🔇 Звук вимкнено' : '🔊 Звук увімкнено'}</button>
+      <button id="mCam">🎥 Камера: ${CAMS[S.camMode]}</button></div></div>
+    <div class="sec"><details><summary>❓ Як грати</summary>
+      Шукай людей з бульбашкою <b>?</b> — під’їдь і запроси на безкоштовну перевірку зору. Підбери лінзи, щоб людина прочитала таблицю, і запропонуй оправу.
+      Готові окуляри (📦 на карті) довези в руки. Брудному бусу довіряють менше — заїжджай на автомийку 🚿.<br><br>
+      <b>Клавіатура:</b> W A S D / стрілки — їхати, Пробіл — ручник, E — запросити / помити, H — гучномовець, C — камера, M — звук, Esc — меню.<br>
+      <b>Телефон:</b> кнопки на екрані; 📢 — гучномовець, РУЧ — ручник.</details></div>
+    <div class="sec">${menuConfirm
+      ? `<div class="muted" style="margin:0 0 8px;font-weight:700;color:#b03a2e">Вийти в головне меню? ${NET.role === 'host' ? 'Гра закінчиться для всіх гравців.' : 'Прогрес дня не збережеться.'}</div><div class="opts"><button id="mNo">Залишитись</button><button id="mYes" class="danger">Так, вийти</button></div>`
+      : '<div class="opts"><button id="mExit" class="danger" style="grid-column:1/-1">🏠 Головне меню</button></div>'}</div>`;
+  const on = (id, f) => { const el = $(id); if (el) el.onclick = e => { e.stopPropagation(); f(); }; };
+  on('mResume', closeMenu);
+  on('mHost', () => { closeMenu(); hostGame(); });
+  on('mInvite', copyInvite);
+  on('mSound', () => { muted = !muted; renderMenu(); });
+  on('mCam', () => { S.camMode = (S.camMode + 1) % 3; renderMenu(); });
+  on('mExit', () => { menuConfirm = true; renderMenu(); });
+  on('mNo', () => { menuConfirm = false; renderMenu(); });
+  on('mYes', () => { netQuit(); location.hash = ''; location.reload(); });
+  const ni = $('mName');
+  ni.addEventListener('input', () => { $('pName').value = cleanName(ni.value); try { localStorage.setItem('vo-name', cleanName(ni.value)); } catch (e) { } });
+  ni.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') ni.blur(); });
+}
+$('menuBtn').addEventListener('click', e => { e.stopPropagation(); openMenu(); });
+$('menuX').addEventListener('click', e => { e.stopPropagation(); closeMenu(); });
+$('menu').addEventListener('click', e => { if (e.target === $('menu')) closeMenu(); });
 
 // ---------------------------------------------------------------- input
 const keys = {};
 addEventListener('keydown', e => {
+  if (e.code === 'Escape' || (e.code === 'Tab' && S.mode !== 'title')) { e.preventDefault(); menuOpen() ? closeMenu() : openMenu(); return; }
+  if (menuOpen()) return;
   keys[e.code] = true;
   if (S.mode !== 'drive') return;
   if (e.code === 'KeyE' || e.code === 'Enter') action();
@@ -1244,15 +1318,7 @@ function copyInvite() {
   if (navigator.share && !inClaude()) { navigator.share({ title: 'Виїзна оптика — грай зі мною', text: 'Код гри: ' + NET.code, url: link }).catch(() => { }); return; }
   (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => done('📋 Посилання скопійовано — надішли другу'), () => done('Код для друга: ' + NET.code));
 }
-function coopTag() {
-  const el = $('coopTag'); if (NET.role === 'solo') { el.style.display = 'none'; return; }
-  el.style.display = 'block';
-  const n = rems().length + 1, me = `<span style="color:${PCOL[(NET.n - 1) % 8]}">■</span> ${esc(myName())}`;
-  el.innerHTML = NET.role === 'host'
-    ? `👥 Код: <b>${NET.code}</b><br>${me}<br>Гравців: ${n}/${MAX_PLAYERS}${n < MAX_PLAYERS ? '<br><button id="copyInv">📋 Посилання для друзів</button>' : ''}`
-    : `👥 Код: <b>${NET.code}</b><br>${me}<br>${NET.open ? `<span style="color:#1a7f3c">у грі ✅ · гравців: ${n}</span>` : 'з’єднуємось…'}`;
-  const b = $('copyInv'); if (b) b.onclick = e => { e.stopPropagation(); copyInvite(); };
-}
+function coopTag() { if (menuOpen()) renderMenu(true); }
 function stateSnap() {
   return { time: r2(S.time), money: S.money, checks: S.checks, sold: S.sold, delivered: S.delivered, reviews: S.reviews,
     orders: S.orders.filter(o => o.state !== 'done').map(o => ({ id: o.id, name: o.name, total: o.total, state: o.state, readyAt: o.readyAt, x: o.x, z: o.z })) };
@@ -1609,7 +1675,7 @@ function loop() {
   if (S.mode !== 'summary') {
     if (S.mode === 'drive' || S.mode === 'title' || S.mode === 'wash') updateVan(S.mode === 'drive' ? dt : 0);
     if (NET.role === 'guest') { if (S.mode !== 'title') guestWorld(dt, t); }
-    else if (S.mode !== 'modal' || coopHost) { updatePeds(dt, t); updateTraffic(dt); }
+    else if ((S.mode !== 'modal' && S.mode !== 'menu') || coopHost) { updatePeds(dt, t); updateTraffic(dt); }
     if (NET.role !== 'guest' && (S.mode === 'drive' || coopHost)) updateOrders(t);
     if (S.mode === 'drive') near = findNear();
   }

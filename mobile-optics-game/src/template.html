@@ -12,23 +12,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 #game canvas{display:block}
 .panel{background:rgba(255,255,255,.92);border-radius:14px;box-shadow:0 6px 20px rgba(20,40,60,.18)}
 #hud{position:fixed;inset:0;pointer-events:none;display:none}
-#stats{position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;padding:8px 12px;font-weight:700;font-size:14px;line-height:1.55;min-width:150px}
-#stats .money{font-size:22px;color:#1a7f3c}
-#stats .brand{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.06em;color:var(--blue2);font-weight:900;text-transform:uppercase;margin-bottom:2px}
-#stats .brand i{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--blue)}
-#clock{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:6px 14px;text-align:center;font-weight:800}
-#clock .t{font-size:20px}
-#clock .goal{font-size:11px;color:#4b5b68;font-weight:700}
-#clock .bar{height:6px;background:#e3e9ee;border-radius:3px;margin-top:4px;overflow:hidden}
-#clock .bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--yellow));transition:width .4s}
+#stats{position:absolute;top:calc(10px + env(safe-area-inset-top));left:64px;padding:6px 12px 8px;font-weight:800;font-size:13px;line-height:1.35;min-width:118px}
+#stats .money{font-size:20px;color:#1a7f3c}
+#stats .row{color:#4b5b68;font-variant-numeric:tabular-nums}
+#stats .bar{height:5px;background:#e3e9ee;border-radius:3px;margin-top:4px;overflow:hidden}
+#stats .bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--yellow));transition:width .4s}
+#menuBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;width:46px;height:46px;border-radius:14px;border:0;background:rgba(255,255,255,.92);box-shadow:0 6px 20px rgba(20,40,60,.18);font-size:24px;font-weight:900;color:var(--ink);pointer-events:auto;cursor:pointer}
+#menuBtn:active{transform:scale(.94)}
 #minimap{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;width:150px;height:150px;border-radius:14px;border:3px solid #fff;box-shadow:0 6px 20px rgba(20,40,60,.25)}
-#orders{position:absolute;top:calc(170px + env(safe-area-inset-top));right:10px;width:150px;padding:8px 10px;font-size:12px;font-weight:600}
-#orders h4{margin:0 0 4px;font-size:12px;color:var(--blue2);text-transform:uppercase;letter-spacing:.05em}
-#orders .o{display:flex;justify-content:space-between;gap:4px;padding:3px 0;border-top:1px solid #e6ecf0}
+#orders{position:absolute;top:calc(170px + env(safe-area-inset-top));right:10px;width:150px;padding:6px 10px;font-size:12px;font-weight:700;display:none}
+#orders .o{display:flex;justify-content:space-between;gap:4px;padding:2px 0}#orders .o+.o{border-top:1px solid #e6ecf0}
 #orders .ready{color:#b07b00}
-#dirt{position:absolute;left:10px;top:calc(150px + env(safe-area-inset-top));padding:6px 10px;font-size:12px;font-weight:700;width:150px}
-#dirt .bar{height:7px;background:#e3e9ee;border-radius:4px;margin-top:3px;overflow:hidden}
-#dirt .bar b{display:block;height:100%;width:0;background:#7a5533}
+#dirt{position:absolute;left:10px;top:calc(76px + env(safe-area-inset-top));padding:6px 10px;font-size:12px;font-weight:700;display:none;color:#6b4a2b}
 #prompt{position:absolute;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--yellow);color:var(--ink);font-weight:800;padding:10px 18px;border-radius:30px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:15px;animation:pulse 1.2s infinite}
 @keyframes pulse{50%{transform:translateX(-50%) scale(1.06)}}
 #speedo{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 16px;text-align:center;min-width:92px}
@@ -45,9 +40,27 @@ button.sec:active{transform:translateY(2px);box-shadow:0 1px 0 #2f8fcf}
 .joinrow{display:flex;gap:8px;margin-top:8px}.joinrow input{flex:1;min-width:0;border:2px solid #b9dcf1;border-radius:12px;padding:10px;font-size:18px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;text-align:center;font-family:inherit}
 .joinrow button{width:auto;padding:11px 14px}
 #netStatus{font-size:13px;font-weight:700;margin-top:8px;min-height:1em}
-#coopTag{position:absolute;left:10px;top:calc(196px + env(safe-area-inset-top));padding:6px 10px;font-size:12px;font-weight:700;width:150px;display:none;line-height:1.5}
-#coopTag button{pointer-events:auto;margin-top:4px;border:0;border-radius:10px;background:#5cb3e6;color:#fff;font-weight:800;font-size:12px;padding:6px 8px;cursor:pointer}
-#coopTag b{font-size:16px;letter-spacing:.12em;color:#1f6f9f}
+#menu{position:fixed;inset:0;background:rgba(15,25,35,.55);display:none;align-items:flex-start;justify-content:center;padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));overflow-y:auto;z-index:30;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#menu .card{width:100%;max-width:440px;margin:auto 0;max-height:none;overflow:visible}
+#menu .mhead{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:var(--blue);color:#fff;border-radius:22px 22px 0 0}
+#menu .mhead h2{margin:0;font-size:20px;font-weight:900}
+#menu .mhead button{width:40px;height:40px;border-radius:12px;border:0;background:rgba(255,255,255,.25);color:#fff;font-size:20px;font-weight:900;cursor:pointer}
+#menu .sec{margin-top:14px}
+#menu .sec h3{margin:0 0 8px;font-size:13px;font-weight:900;color:#1f6f9f;text-transform:uppercase;letter-spacing:.04em}
+#menu .mgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#menu .mgrid div{background:#fff;border-radius:12px;padding:8px 4px;text-align:center;font-size:11px;font-weight:700;color:#5b6b78;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+#menu .mgrid b{display:block;font-size:18px;color:var(--ink)}
+#menu .list{background:#fff;border-radius:12px;padding:4px 12px;box-shadow:0 2px 8px rgba(0,0,0,.06);font-weight:700;font-size:14px}
+#menu .list div{display:flex;align-items:center;gap:8px;padding:8px 0}#menu .list div+div{border-top:1px solid #edf1f4}
+#menu .list .r{margin-left:auto;color:#5b6b78;font-size:13px}
+#menu .dot{width:14px;height:14px;border-radius:4px;flex:none}
+#menu .code{font-size:30px;font-weight:900;letter-spacing:.18em;color:#1f6f9f;text-align:center;background:#e8f4fb;border-radius:14px;padding:8px;margin-bottom:8px}
+#menu .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#menu .opts button{border:0;border-radius:12px;padding:12px 8px;font:inherit;font-size:14px;font-weight:800;background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.08);cursor:pointer;min-height:44px}
+#menu details{background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 2px 8px rgba(0,0,0,.06);font-size:13px;line-height:1.5}
+#menu summary{font-weight:900;cursor:pointer;color:#1f6f9f}
+#menu .danger{background:#fdecea!important;color:#b03a2e!important;box-shadow:none!important}
+#menu .muted{font-size:12px;color:#6b7a86;margin-top:6px;line-height:1.4}
 #toast{position:absolute;left:50%;top:calc(90px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
 #toast div{background:rgba(31,43,54,.9);color:#fff;padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;animation:tin .3s ease-out;text-align:center;max-width:86vw}
 @keyframes tin{from{opacity:0;transform:translateY(-10px)}}
@@ -62,7 +75,7 @@ button.sec:active{transform:translateY(2px);box-shadow:0 1px 0 #2f8fcf}
 #start,#modal,#summary{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
 #start{background:linear-gradient(180deg,rgba(92,179,230,.55),rgba(31,43,54,.7))}
 #modal,#summary{display:none;background:rgba(20,28,36,.55);backdrop-filter:blur(3px)}
-.card{background:var(--paper);border-radius:22px;max-width:560px;width:100%;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.card{background:var(--paper);border-radius:22px;max-width:560px;width:100%;max-height:calc(100vh - 32px);overflow:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .card .top{background:var(--blue);color:#fff;padding:16px 20px 12px;border-radius:22px 22px 0 0;position:relative;overflow:hidden}
 .card .top h1{margin:0;font-size:28px;font-weight:900;letter-spacing:.02em}
 .card .top .sub{font-size:11px;letter-spacing:.28em;font-weight:700;opacity:.95}
@@ -114,14 +127,12 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
 .sumgrid b{display:block;font-size:24px;color:var(--ink)}
 .stars{color:#f2b600;letter-spacing:2px}
 @media (max-width:600px){
-  #stats{font-size:12px;min-width:120px;padding:6px 10px}#stats .money{font-size:18px}
+  #stats{font-size:12px;min-width:104px;padding:5px 10px 7px}#stats .money{font-size:17px}
   #minimap{width:110px;height:110px}#orders{top:calc(128px + env(safe-area-inset-top));width:110px;font-size:11px}
-  #dirt{width:120px;top:calc(132px + env(safe-area-inset-top))}
-  #clock{top:calc(64px + env(safe-area-inset-top));left:auto;right:auto;transform:none;left:10px;display:none}
+  #dirt{top:calc(70px + env(safe-area-inset-top))}
   .card .top h1{font-size:22px}
-  #coopTag{width:120px;top:calc(178px + env(safe-area-inset-top))}
   #speedo{left:14px;transform:none;bottom:calc(112px + env(safe-area-inset-bottom));padding:4px 12px;min-width:70px}#speedo b{font-size:22px}
-  #toast{top:calc(190px + env(safe-area-inset-top))}
+  #toast{top:calc(120px + env(safe-area-inset-top))}
 }
 </style>
 </head>
@@ -129,20 +140,21 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
 <div id="game"></div>
 
 <div id="hud">
+  <button id="menuBtn" aria-label="Меню">☰</button>
   <div id="stats" class="panel">
-    <div class="brand"><i></i>Мобільна оптика</div>
     <div class="money">₴ <span id="sMoney">0</span></div>
-    <div>⭐ <span id="sRate">—</span> · 👁 <span id="sChecks">0</span></div>
-    <div>👓 <span id="sSold">0</span> · 📦 <span id="sDeliv">0</span></div>
+    <div class="row"><span id="cTime">09:00</span> · 📦 <span id="cGoal">0/6</span></div>
+    <div class="bar"><b id="cBar"></b></div>
   </div>
-  <div id="clock" class="panel"><div class="t" id="cTime">09:00</div><div class="goal" id="cGoal">План: 6 доставок</div><div class="bar"><b id="cBar"></b></div></div>
   <canvas id="minimap" width="300" height="300"></canvas>
-  <div id="orders" class="panel"><h4>Замовлення</h4><div id="oList"><div class="o" style="border:0;color:#8a98a3">поки немає</div></div></div>
-  <div id="dirt" class="panel">🚐 Бруд на бусі <span id="dPct">0%</span><div class="bar"><b id="dBar"></b></div></div>
-  <div id="coopTag" class="panel"></div>
+  <div id="orders" class="panel"></div>
+  <div id="dirt" class="panel">🚿 Бус брудний: <b id="dPct">0%</b></div>
   <div id="speedo" class="panel"><b id="spd">0</b><span>км/год</span></div>
   <div id="prompt"></div>
   <div id="toast"></div>
+</div>
+
+<div id="menu" role="dialog" aria-modal="true" aria-label="Меню"><div class="card"><div class="mhead"><h2>Меню</h2><button id="menuX" aria-label="Закрити">✕</button></div><div class="body" id="menuBody"></div></div></div>
 </div>
 
 <div id="touch">
