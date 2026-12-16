@@ -31,4 +31,5 @@
 
 `node build.mjs` кладе публічну версію ще й у `site/index.html`, а `vyizna-optyka-cloudflare.zip` — той самий файл в архіві.
 - Без Git: Cloudflare → Workers & Pages → Create → Pages → **Upload assets** → перетягнути `vyizna-optyka-cloudflare.zip` → Deploy.
+- Скриптом: `./deploy-cloudflare.sh` (гра на https://vyizna-optyka.pages.dev).
 - Через Git: Pages → **Connect to Git** → цей репозиторій і гілка, Build command — порожньо, Build output directory — `mobile-optics-game/site`.
