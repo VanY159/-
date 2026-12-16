@@ -15,3 +15,7 @@
 `pip install bpy && python blender/models.py src/assets/models.glb`.
 
 Збірка з вихідників: `npm install && npm run build` (код у `src/main.js`, оболонка — `src/template.html`).
+
+## Публічна версія (посилання для iPhone)
+
+`node build.mjs` створює ще й `index-public.html` — ту саму гру під назвою «Виїзна оптика», без реальних телефонів, сайту й номера авто. Її можна опублікувати як посилання. Кооператив там вимкнено, бо сторінка за посиланням не може відкривати WebRTC-з'єднання.

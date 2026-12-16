@@ -116,6 +116,16 @@ let MODELS;
 function boot() {
 // ---------------------------------------------------------------- van textures
 const SIDE_W = 3.6, SIDE_H = 2.23;   // наклейка на борт: f від -2.65 до 0.95, u від 0.55 до 2.78
+// ---------------------------------------------------------------- тексти бренду (публічна збірка — без реальних контактів)
+const B = (typeof __PUBLIC__ !== 'undefined' && __PUBLIC__) ? {
+  name: 'ВИЇЗНА ОПТИКА', sub: 'ОКУЛЯРИ ПРЯМО НА ВАШІЙ ВУЛИЦІ', ph1: 'ЗІР — ЦЕ ВАЖЛИВО', ph2: 'ПЕРЕВІРКА 0 ₴', web: 'гра · 3D',
+  items: ['ЇДЕМО ДО ВАС', 'ПЕРЕВІРЯЄМО ЗІР', 'ПІДБИРАЄМО ОКУЛЯРИ', 'РОБИМО ЗА 1 ДЕНЬ', 'ВІДДАЄМО В РУКИ'],
+  plate: 'ГРА 2026', sticker: 'ВИЇЗНА ОПТИКА', wash: 'ЧИСТО · 50 ₴',
+} : {
+  name: 'МОБІЛЬНА ОПТИКА', sub: 'ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', ph1: '096 038 22 55', ph2: '063 038 22 55', web: 'opticmobile.com.ua',
+  items: ['ПРИЇДЕМО ДО ВАС', 'ПЕРЕВІРИМО ЗІР', 'ПІДБЕРЕМО ОКУЛЯРИ', 'ВИГОТОВИМО ЗА 1 ДЕНЬ', 'ДОСТАВИМО В РУКИ'],
+  plate: 'BC 6850 PM', sticker: 'OPTICMOBILE.COM.UA', wash: B.wash,
+};
 function sideTex(frontLeft) {
   const W = 1024, H = Math.round(W * SIDE_H / SIDE_W); const [c, g] = cv(W, H);
   const X = f => (frontLeft ? (0.95 - f) : (f + 2.65)) / SIDE_W * W, Y = u => (2.78 - u) / SIDE_H * H, R = m => m / SIDE_W * W;
@@ -125,14 +135,14 @@ function sideTex(frontLeft) {
   pattern(g, 0, H * 0.68, W, H * 0.32, 110, 46);
   g.fillStyle = '#5cb3e6'; g.fillRect(W * 0.03, H * 0.035, W * 0.94, H * 0.175);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `900 ${H * 0.1}px ${FONT}`; g.fillText('МОБІЛЬНА ОПТИКА', W * 0.5, H * 0.1);
-  g.font = `700 ${H * 0.032}px ${FONT}`; spaced(g, '7px'); g.fillText('ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', W * 0.5, H * 0.18); spaced(g, '0px');
+  g.font = `900 ${H * 0.1}px ${FONT}`; g.fillText(B.name, W * 0.5, H * 0.1);
+  g.font = `700 ${H * 0.032}px ${FONT}`; spaced(g, '7px'); g.fillText(B.sub, W * 0.5, H * 0.18); spaced(g, '0px');
   g.fillStyle = '#e9ecef'; g.fillRect(W * 0.03, H * 0.22, W * 0.94, H * 0.34);
   const ex = frontLeft ? W * 0.62 : W * 0.05;   // таблиця ближче до задньої частини
   g.fillStyle = '#fff'; g.fillRect(ex, H * 0.235, W * 0.33, H * 0.31);
   eyeLetters(g, ex + W * 0.01, H * 0.27, W * 0.31, [40, 30, 22, 16], true);
   glasses(g, ex + W * 0.165, H * 0.36, 74, 0, '#222', 9, false);
-  const items = ['ПРИЇДЕМО ДО ВАС', 'ПЕРЕВІРИМО ЗІР', 'ПІДБЕРЕМО ОКУЛЯРИ', 'ВИГОТОВИМО ЗА 1 ДЕНЬ', 'ДОСТАВИМО В РУКИ'];
+  const items = B.items;
   const lx = frontLeft ? W * 0.06 : W * 0.42;
   g.textAlign = 'left'; g.font = `800 ${H * 0.036}px ${FONT}`;
   g.strokeStyle = '#5cb3e6'; g.lineWidth = 3; g.beginPath(); g.moveTo(lx, H * 0.25); g.lineTo(lx, H * 0.54); g.stroke();
@@ -146,8 +156,8 @@ function sideTex(frontLeft) {
   g.fillStyle = '#f5d33a'; g.fillRect(0, H * 0.57, W, H * 0.12);
   g.fillStyle = '#1f2b36'; g.font = `900 ${H * 0.045}px ${FONT}`;
   const px = frontLeft ? W * 0.27 : W * 0.73, wx = frontLeft ? W * 0.72 : W * 0.28;
-  g.fillText('096 038 22 55', px, H * 0.605); g.fillText('063 038 22 55', px, H * 0.66);
-  g.font = `800 ${H * 0.042}px ${FONT}`; g.fillText('opticmobile.com.ua', wx, H * 0.632);
+  g.fillText(B.ph1, px, H * 0.605); g.fillText(B.ph2, px, H * 0.66);
+  g.font = `800 ${H * 0.042}px ${FONT}`; g.fillText(B.web, wx, H * 0.632);
   // шви зсувних дверей / задніх дверей
   g.strokeStyle = 'rgba(30,35,40,.45)'; g.lineWidth = 3;
   for (const f of [-0.45, 0.92]) { g.beginPath(); g.moveTo(X(f), 0); g.lineTo(X(f), H); g.stroke(); }
@@ -162,14 +172,14 @@ function rearTex() {
   g.fillStyle = '#f8f9f9'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#5cb3e6'; g.fillRect(0, H * 0.03, W, H * 0.15);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `900 ${H * 0.068}px ${FONT}`; g.fillText('МОБІЛЬНА ОПТИКА', W / 2, H * 0.085);
-  g.font = `700 ${H * 0.024}px ${FONT}`; spaced(g, '4px'); g.fillText('ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', W / 2, H * 0.155); spaced(g, '0px');
+  g.font = `900 ${H * 0.068}px ${FONT}`; g.fillText(B.name, W / 2, H * 0.085);
+  g.font = `700 ${H * 0.024}px ${FONT}`; spaced(g, '4px'); g.fillText(B.sub, W / 2, H * 0.155); spaced(g, '0px');
   eyeLetters(g, W * 0.08, H * 0.27, W * 0.84, [70, 62, 54], true);
   glasses(g, W * 0.5, H * 0.33, 260, 0, '#1e1e1e', 26, false);
   g.fillStyle = '#5cb3e6'; g.fillRect(W * 0.52, H * 0.68, W * 0.48, H * 0.3);
   g.fillStyle = '#fff'; g.font = `800 ${H * 0.038}px ${FONT}`;
-  g.fillText('096 038 22 55', W * 0.76, H * 0.75); g.fillText('063 038 22 55', W * 0.76, H * 0.81);
-  g.font = `700 ${H * 0.03}px ${FONT}`; g.fillText('opticmobile.com.ua', W * 0.76, H * 0.88);
+  g.fillText(B.ph1, W * 0.76, H * 0.75); g.fillText(B.ph2, W * 0.76, H * 0.81);
+  g.font = `700 ${H * 0.03}px ${FONT}`; g.fillText(B.web, W * 0.76, H * 0.88);
   g.fillStyle = '#f5d33a'; g.beginPath(); g.arc(W * 0.8, H * 0.5, H * 0.085, 0, 7); g.fill();
   g.fillStyle = '#1f2b36'; g.font = `900 ${H * 0.026}px ${FONT}`; g.fillText('ПЕРЕВІР', W * 0.8, H * 0.485); g.fillText('ЗІР ТУТ', W * 0.8, H * 0.517);
   g.fillStyle = '#e0453a'; g.beginPath(); g.roundRect(W * 0.66, H * 0.575, W * 0.28, H * 0.045, 14); g.fill();
@@ -202,14 +212,14 @@ function plateTex() {
   g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 56); g.strokeStyle = '#111'; g.lineWidth = 4; g.strokeRect(2, 2, 252, 52);
   g.fillStyle = '#1d5bbf'; g.fillRect(4, 4, 26, 48); g.fillStyle = '#f5d33a'; g.fillRect(9, 10, 16, 8);
   g.fillStyle = '#fff'; g.font = `700 13px ${FONT}`; g.textAlign = 'center'; g.fillText('UA', 17, 44);
-  g.fillStyle = '#111'; g.font = `700 38px ${FONT}`; g.textBaseline = 'middle'; g.fillText('BC 6850 PM', 142, 30);
+  g.fillStyle = '#111'; g.font = `700 38px ${FONT}`; g.textBaseline = 'middle'; g.fillText(B.plate, 142, 30);
   return tex(c);
 }
 function stickerTex() {
   const [c, g] = cv(512, 64);
   g.fillStyle = '#e8dcc2'; g.fillRect(0, 0, 512, 64);
   g.fillStyle = '#4aa6dc'; g.font = `900 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('OPTICMOBILE.COM.UA', 256, 34);
+  g.fillText(B.sticker, 256, 34);
   return tex(c);
 }
 function dirtTex(frontLeft) {
@@ -441,7 +451,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(26, 7, 12), [new THREE.MeshStandardMaterial({ color: '#59616b' }), new THREE.MeshStandardMaterial({ color: '#59616b' }), roofMat, roofMat, new THREE.MeshStandardMaterial({ color: '#2d3a46', roughness: .1, metalness: .5 }), new THREE.MeshStandardMaterial({ color: '#59616b' })]);
     b.position.set(cx, 3.5, cz - 6); b.castShadow = b.receiveShadow = true; scene.add(b);
     colliders.push({ x0: cx - 13, x1: cx + 13, z0: cz - 12, z1: cz });
-    const s = sign('МОБІЛЬНА ОПТИКА', 18, 2.6, '#5cb3e6', '#ffffff', 'ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ'); s.position.set(cx, 5.6, cz + 0.06); scene.add(s);
+    const s = sign(B.name, 18, 2.6, '#5cb3e6', '#ffffff', B.sub); s.position.set(cx, 5.6, cz + 0.06); scene.add(s);
     const [lc, lg] = cv(256, 256); lg.clearRect(0, 0, 256, 256); logo(lg, 128, 128, 120);
     const lm = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshBasicMaterial({ map: tex(lc), transparent: true })); lm.position.set(cx - 11, 5.6, cz + 0.07); scene.add(lm);
     for (let k = -2; k <= 2; k++) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 5), new THREE.MeshBasicMaterial({ color: '#ffffff' })); l.rotation.x = -Math.PI / 2; l.position.set(cx + k * 4.5, 0.03, cz + 8); scene.add(l); }
@@ -451,7 +461,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   if (i === WASH.i && j === WASH.j) {
     // автомийка
     building(cx + 8, cz, 12, 24, 6, 2);
-    const s = sign('АВТОМИЙКА', 10, 2, '#1e5a8c', '#ffffff', 'SPRUT · 50 ₴'); s.position.set(cx + 1.94, 4.6, cz); s.rotation.y = -Math.PI / 2; scene.add(s);
+    const s = sign('АВТОМИЙКА', 10, 2, '#1e5a8c', '#ffffff', B.wash); s.position.set(cx + 1.94, 4.6, cz); s.rotation.y = -Math.PI / 2; scene.add(s);
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(16, 0.4, 12), new THREE.MeshStandardMaterial({ color: '#e9ecef' }));
     canopy.position.set(cx - 7, 5, cz); canopy.castShadow = true; scene.add(canopy);
     const snc = new THREE.Mesh(new THREE.BoxGeometry(15.4, 0.2, 11.4), snowMat); snc.position.set(cx - 7, 5.3, cz); scene.add(snc);
@@ -899,7 +909,7 @@ function endDay() {
   const st = rating();
   const done = S.delivered >= DAY_GOAL;
   $('summary').style.display = 'flex';
-  $('summary').innerHTML = `<div class="card"><div class="top"><h1>18:00 — день завершено</h1><div class="sub">МОБІЛЬНА ОПТИКА · ЗВІТ</div></div><div class="body">
+  $('summary').innerHTML = `<div class="card"><div class="top"><h1>18:00 — день завершено</h1><div class="sub">${B.name} · ЗВІТ</div></div><div class="body">
    <div class="big">${done ? '🏆' : '🌙'}</div>
    <p style="text-align:center;font-weight:700;margin:0">${done ? 'План виконано! Люди по всьому району тепер бачать чіткіше.' : `До плану не вистачило ${DAY_GOAL - S.delivered} доставок. Завтра вийде!`}</p>
    <div class="sumgrid"><div><b>${S.money.toLocaleString('uk-UA')} ₴</b>заробіток</div><div><b class="stars">${S.reviews.length ? '★'.repeat(Math.round(st)) + '☆'.repeat(5 - Math.round(st)) : '—'}</b>рейтинг ${S.reviews.length ? st.toFixed(1) : ''}</div>
