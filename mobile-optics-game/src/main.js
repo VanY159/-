@@ -677,6 +677,8 @@ function billboard(x, z, ry, text, sub, bg) {
 
 // ---------------------------------------------------------------- квартали
 let washZone = null, gasZone = null;
+// паркінг офісу: тут забирають готові окуляри
+const OFFICE = { x: blockC(HQ.i) - 2, z: blockC(HQ.j) + 10, r: 13, mk: null };
 const MILL = [];
 for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
   const cx = blockC(i), cz = blockC(j), k = kindOf(i, j);
@@ -992,7 +994,7 @@ for (let k = 0; k < 84; k++) {
 // особливі клієнти: бабуся (ходить повільно), бізнесмен (поспішає, дає чайові), дитина (лише яскрава оправа), блогерка (приводить людей)
 const CTYPE = ['normal', 'granny', 'biz', 'child', 'blogger'];
 const BUB = { normal: bubbleMat, granny: new THREE.SpriteMaterial({ map: bubbleTex('👵', '#d0679c'), depthTest: false }), biz: new THREE.SpriteMaterial({ map: bubbleTex('💼', '#2f3b48'), depthTest: false }), child: new THREE.SpriteMaterial({ map: bubbleTex('🧒', '#f0a020'), depthTest: false }), blogger: new THREE.SpriteMaterial({ map: bubbleTex('📱', '#8a5cd6'), depthTest: false }) };
-const CT_TAG = { granny: '👵 Бабуся — ходить повільно, але розкаже всім подругам', biz: '💼 Бізнесмен — поспішає, за якість дає щедрі чайові', child: '🧒 Дитина — візьме лише яскраву оправу', blogger: '📱 Блогерка — за ідеальну роботу приведе підписників' };
+const CT_TAG = { granny: '👵 Бабуся — ходить повільно, але розкаже всім подругам', biz: '💼 Бізнесмен — поспішає, за якість дає щедрі чайові', child: '🧒 Дитина — окуляри мають витримати перерву в школі', blogger: '📱 Блогерка — за ідеальну роботу приведе підписників' };
 function pedLook(p, type) {
   if (p.look === type) return; p.look = type;
   if (!p.base) p.base = { sc: p.g.scale.x, hair: p.mats.Hair && p.mats.Hair.color.getHex(), coat: p.mats.Coat && p.mats.Coat.color.getHex() };
@@ -1002,24 +1004,71 @@ function pedLook(p, type) {
   if (p.mats.Coat) p.mats.Coat.color.setHex(type === 'biz' ? 0x23272e : b.coat);
   p.bub.material = BUB[type] || bubbleMat; const bs = type === 'child' ? 1.75 : 1.2; p.bub.scale.set(bs, bs, 1);
 }
-function newCustomer(force) {
-  const r = Math.random() * (holOf(S.day) ? 0.72 : 1), type = force || (r < 0.12 ? 'granny' : r < 0.22 ? 'biz' : r < 0.31 ? 'child' : r < 0.37 ? 'blogger' : 'normal');
-  const c = baseCustomer(); c.type = type;
-  if (type === 'granny') Object.assign(c, { name: pick(['баба Галя', 'баба Ніна', 'бабуся Оля', 'баба Марта', 'бабуся Віра']), age: Math.floor(rand(72, 89)), d: pick([1.5, 2, 2.5, 3, 3.5]), pref: pick(['classic', 'bright']), complaint: pick(['Онучок прислав листа, а я букв не розберу', 'Хочу сама читати газету, без дідових окулярів', 'Квасолю від камінчиків не відрізню']) });
-  if (type === 'biz') Object.assign(c, { name: pick(['Аркадій', 'Віктор', 'Едуард', 'Ростислав']), age: Math.floor(rand(30, 52)), pref: 'premium', complaint: pick(['Тільки швидко — у мене нарада через пів години!', 'Цифри в таблицях розпливаються, а в мене звіт']) });
-  if (type === 'child') Object.assign(c, { name: pick(['Марко', 'Соломійка', 'Даринка', 'Назарчик', 'Злата']), age: Math.floor(rand(6, 12)), d: -pick([0.5, 1, 1.5, 2]), pref: frameOn('kids') ? pick(['bright', 'kids']) : 'bright', complaint: pick(['Мама каже, що я мружусь на дошку в школі', 'Не бачу м’ячик, коли він далеко']) });
-  if (type === 'blogger') Object.assign(c, { name: pick(['Аліна', 'Віка', 'Мирослава']), age: Math.floor(rand(18, 30)), pref: pick(['bright', 'premium']), complaint: 'Зніму про вас відео для підписників! Але спершу — зір 😉' });
+// клієнт: зір кожного ока окремо, діагноз, зовнішність (підказка до оправи й лінз)
+const NAMES_F = NAMES.filter((_, k) => k % 2 === 0), NAMES_M = NAMES.filter((_, k) => k % 2 === 1);
+const PERSONA = [
+  { w: 3, g: 0, look: 'Охайний, у сорочці й краватці, з ноутбуком під пахвою. Каже, що працює в офісі', f: 'classic', l: 'blue' },
+  { w: 2, g: 'f', look: 'Яскраво-руде волосся, кольоровий шарф, яскравий манікюр', f: 'bright', l: 'blue' },
+  { w: 2, g: 'm', look: 'Неохайний, у старій потертій куртці, черевики в болоті, рахує дрібні монети', f: 'classic', l: 'basic', poor: 1 },
+  { w: 2, g: 'f', look: 'Студентка з навушниками, на телефоні купа кольорових наліпок', f: 'bright', l: 'basic', young: 1 },
+  { w: 2, g: 'm', look: 'Таксист у шкіряній куртці, крутить у руці ключі від авто', f: 'classic', l: 'photo' },
+  { w: 1.5, g: 0, look: 'Засмаглий турист з великим рюкзаком — щойно з гір', f: 'sun', l: 'photo' },
+  { w: 1.5, g: 'm', look: 'Підтягнутий, у спортивному костюмі, під пахвою м’яч', f: 'sport', l: 'poly', young: 1 },
+  { w: 1.2, g: 'f', look: 'Елегантна пані в дизайнерському пальті, дорога сумочка, парфуми на весь бус', f: 'premium', l: 'thin' },
+  { w: 2, g: 'm', look: 'Літній чоловік із газетою під пахвою, старі дідові окуляри вже не допомагають', f: 'classic', l: 'prog', old: 1 },
+  { w: 1, g: 0, look: 'Носить старі окуляри з дуже товстими й важкими скельцями', f: 'classic', l: 'thin', strong: 1 },
+];
+const TYPE_LOOK = {
+  granny: { look: 'Бабуся в хустці з торбинкою, тримає лист від онука на витягнутій руці', f: ['classic', 'bright'], l: 'prog' },
+  biz: { look: 'Дорогий костюм, весь час дивиться то на годинник, то в таблиці в телефоні', f: ['premium'], l: 'blue' },
+  child: { look: 'Дитина з рюкзаком, обклеєним супергероями, не може всидіти на місці', f: ['kids', 'bright'], l: 'poly' },
+  blogger: { look: 'Дівчина з кільцевою лампою і телефоном — знімає все на відео', f: ['bright', 'premium'], l: 'blue' },
+};
+function eyes(c) {
+  // друге око часто трохи відрізняється — інколи помітно (анізометропія)
+  const r = Math.random(), diff = c.d === 0 ? 0 : r < 0.35 ? 0 : r < 0.75 ? 0.5 : r < 0.92 ? 1 : 1.5;
+  const sg = Math.random() < 0.5 ? 1 : -1;
+  c.dR = c.d; c.dL = Math.max(-6, Math.min(6, c.d + sg * diff));
+  if (Math.sign(c.dL) !== Math.sign(c.dR) && c.dR !== 0) c.dL = c.dR;   // обидва ока в один бік
+  if (Math.random() < 0.5) [c.dR, c.dL] = [c.dL, c.dR];
+  c.d = (c.dR + c.dL) / 2;
+  c.dx = [];
+  if (c.d < 0) c.dx.push('Міопія'); else if (c.d > 0) c.dx.push('Гіперметропія');
+  if (c.d > 0 && c.age >= 45) c.dx.push('Пресбіопія');
+  if (Math.abs(c.dR - c.dL) >= 1) c.dx.push('Анізометропія');
   return c;
 }
-function baseCustomer() {
-  const d = Math.random() < 0.13 ? 0 : (Math.random() < 0.65 ? -pick([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]) : pick([0.5, 1, 1.5, 2, 2.5, 3]));
-  let pref = pick(['classic', 'bright', 'premium']);
-  if (frameOn('sun') && Math.random() < (S.wx === 'clear' ? 0.4 : 0.12)) pref = 'sun';
-  else if (frameOn('sport') && Math.random() < 0.15) pref = 'sport';
+function newCustomer(force) {
+  const r = Math.random() * (holOf(S.day) ? 0.72 : 1), type = force || (r < 0.12 ? 'granny' : r < 0.22 ? 'biz' : r < 0.31 ? 'child' : r < 0.37 ? 'blogger' : 'normal');
+  const c = baseCustomer(type === 'normal' ? null : type); c.type = type;
+  if (type === 'granny') Object.assign(c, { name: pick(['баба Галя', 'баба Ніна', 'бабуся Оля', 'баба Марта', 'бабуся Віра']), age: Math.floor(rand(72, 89)), d: pick([1.5, 2, 2.5, 3, 3.5]), complaint: pick(['Онучок прислав листа, а я букв не розберу', 'Хочу сама читати газету, без дідових окулярів', 'Квасолю від камінчиків не відрізню']) });
+  if (type === 'biz') Object.assign(c, { name: pick(['Аркадій', 'Віктор', 'Едуард', 'Ростислав']), age: Math.floor(rand(30, 52)), complaint: pick(['Тільки швидко — у мене нарада через пів години!', 'Цифри в таблицях розпливаються, а в мене звіт']) });
+  if (type === 'child') Object.assign(c, { name: pick(['Марко', 'Соломійка', 'Даринка', 'Назарчик', 'Злата']), age: Math.floor(rand(6, 12)), d: -pick([0.5, 1, 1.5, 2]), complaint: pick(['Мама каже, що я мружусь на дошку в школі', 'Не бачу м’ячик, коли він далеко']) });
+  if (type === 'blogger') Object.assign(c, { name: pick(['Аліна', 'Віка', 'Мирослава']), age: Math.floor(rand(18, 30)), complaint: 'Зніму про вас відео для підписників! Але спершу — зір 😉' });
+  if (type === 'biz' && c.d === 0) c.d = -pick([0.5, 1, 1.5]);
+  return eyes(c);
+}
+function baseCustomer(type) {
+  let pe;
+  if (type && TYPE_LOOK[type]) { const t = TYPE_LOOK[type]; pe = { look: t.look, f: pick(t.f), l: t.l }; }
+  else {
+    let w = Math.random() * PERSONA.reduce((a, x) => a + x.w, 0); pe = PERSONA[0];
+    for (const x of PERSONA) { w -= x.w; if (w <= 0) { pe = x; break; } }
+    if (S.wx === 'clear' && pe.f === 'classic' && !pe.poor && Math.random() < 0.15) pe = PERSONA[5];
+  }
+  let d = Math.random() < 0.1 ? 0 : (Math.random() < 0.65 ? -pick([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]) : pick([0.5, 1, 1.5, 2, 2.5, 3]));
+  let age = d > 0 ? Math.floor(rand(45, 82)) : Math.floor(rand(16, 70));
+  if (pe.old) { d = pick([1, 1.5, 2, 2.5, 3]); age = Math.floor(rand(55, 80)); }
+  if (pe.young) { age = Math.floor(rand(16, 30)); if (d > 0) d = -d; }
+  if (pe.strong) d = pick([-5, -4.5, -4, 3.5, 4]);
+  if (pe.l === 'prog' && d <= 0) d = pick([1, 1.5, 2]);
+  if (pe.l === 'prog' && age < 50) age = Math.floor(rand(55, 78));
+  if (d > 0 && age < 45 && !type) age = Math.floor(rand(45, 75));
   const complaint = d === 0 ? pick(['Та я просто хочу перевірити зір, раз безкоштовно!', 'Давно не перевірялась, цікаво ж']) :
-    d < 0 ? pick(['Не бачу номер маршрутки, поки вона не під’їде', 'Дорожні знаки розмиваються вдалині', 'Онуків у дворі не впізнаю здалеку', 'Телевізор дивлюсь — все пливе']) :
+    d < 0 ? pick(['Не бачу номер маршрутки, поки вона не під’їде', 'Дорожні знаки розмиваються вдалині', 'Знайомих на вулиці не впізнаю здалеку', 'Телевізор дивлюсь — все пливе']) :
       pick(['Не можу прочитати дрібний шрифт на ліках', 'Телефон тримаю на витягнутій руці', 'Газету читати важко — букви стрибають', 'Нитку в голку не вставлю']);
-  return { name: pick(NAMES), age: d > 0 ? Math.floor(rand(45, 82)) : Math.floor(rand(16, 70)), d, pref, complaint };
+  const name = pick(pe.g === 'f' ? NAMES_F : pe.g === 'm' ? NAMES_M : NAMES);
+  return { name, age, d, pref: pe.f, lens: pe.l, look: pe.look, poor: !!pe.poor, complaint };
 }
 function flag(p, on) {
   p.flagged = on; p.bub.visible = on; if (on && !p.cust) p.cust = newCustomer(); if (!on) { p.cust = null; p.task = 0; }
@@ -1266,7 +1315,9 @@ function updateHUD() {
   if (S.team && NET.role !== 'solo') L.push(`<div class="o team"><span>🤝 разом</span><span>${S.team.done ? '✅' : S.team.n + '/' + S.team.need}</span></div>`);
   if (WP.me) L.push(`<div class="o wp"><span>📍 точка</span><span>${Math.round(Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z))} м</span></div>`);
   if (S.race) L.push(`<div class="o race"><span>${S.race.k === 'point' ? '🏁 перегони' : '👁 змагання'}</span><span>${Math.max(0, Math.ceil(S.race.until - S.time))}с</span></div>`);
-  for (const o of mineO.slice(0, 4)) L.push(o.state === 'making'
+  const offN = mineO.filter(o => o.state === 'office').length;
+  if (offN) L.push(`<div class="o office"><span>👓 в офіс</span><span>${offN}📦</span></div>`);
+  for (const o of mineO.filter(o => o.state !== 'office').slice(0, 4)) L.push(o.state === 'making'
     ? `<div class="o"><span>🛠 ${esc(o.name)}</span><span>${Math.max(0, Math.ceil(o.readyAt - S.time))}с</span></div>`
     : `<div class="o ready"><span>📦 ${esc(o.name)}</span><span>везти!</span></div>`);
   if (oth.length) L.push(`<div class="o other"><span>📦 у друзів</span><span>${oth.length}</span></div>`);
@@ -1317,10 +1368,10 @@ function renderMenu(soft) {
       ${holOf(S.day) ? `<div class="task">${holOf(S.day).ic} Сьогодні ${holOf(S.day).n}: подвійні чайові, більше особливих клієнтів, гірлянди й салют!</div>` : ''}
       ${S.task ? `<div class="task">📋 <b>${esc(S.task.t)}</b> (${esc(S.task.place)}, ${S.task.ic} на мапі) — ${S.task.n}/${S.task.need} до ${S.task.dl}:00 · нагорода ${S.task.reward.toLocaleString('uk-UA')} ₴</div>` : ''}</div>
     <div class="sec"><h3>Замовлення</h3><div class="list">${act.length ? act.map(o => {
-      const mine = ownerOk(o, NET.me), st = o.state === 'making' ? `готово через ${Math.max(0, Math.ceil(o.readyAt - S.time))} с` : 'готове — везти!';
+      const mine = ownerOk(o, NET.me), st = o.state === 'making' ? `готово через ${Math.max(0, Math.ceil(o.readyAt - S.time))} с` : o.state === 'office' ? 'забрати в офісі 👓' : 'у бусі — везти!';
       const who = mine ? '' : ` · везе ${esc(playerName(o.owner))}`;
       const pass = mine && o.owner && NET.role !== 'solo' && rems().length ? `<span class="pr">Передати: ${rems().map(r => `<button class="pass" data-pass="${o.id}" data-w="${esc(r.id)}">→ ${esc(r.name)}</button>`).join('')}</span>` : '';
-      return `<div style="flex-wrap:wrap${mine ? '' : ';color:#8a98a3'}">${o.state === 'making' ? '🛠' : '📦'} ${esc(o.name)}<span class="r">${st}${who}</span>${pass}</div>`;
+      return `<div style="flex-wrap:wrap${mine ? '' : ';color:#8a98a3'}">${o.state === 'making' ? '🛠' : o.state === 'office' ? '👓' : '📦'} ${esc(o.name)}<span class="r">${st}${who}</span>${pass}</div>`;
     }).join('') : '<div style="color:#8a98a3">поки немає</div>'}</div>${NET.role !== 'solo' ? '<div class="muted">Кожен везе свої замовлення (жовтий 📦). Якщо друг ближче — передай йому.</div>' : ''}</div>
     <div class="sec"><h3>Кооператив</h3>${coop}${NET.role !== 'solo' ? `<div class="opts" style="grid-template-columns:repeat(5,1fr);margin-top:8px">${EMO.map(e => `<button data-emo="${e}">${e}</button>`).join('')}</div><div class="muted">📯 — посигналити друзям, решта — реакція над твоїм бусом. Також кнопка 😀 зліва.</div>` : ''}${NET.role !== 'solo' ? `
       ${S.team ? `<div class="task">🤝 Спільна ціль: разом ${S.team.need} перевірок зору — ${S.team.n}/${S.team.need}${S.team.done ? ' ✅ виконано!' : ''} · нагорода +1 000 ₴ кожному</div>` : ''}
@@ -1328,7 +1379,8 @@ function renderMenu(soft) {
       <h3 style="margin-top:12px">🏁 Змагання</h3>${S.race ? `<div class="task">${raceLine(S.race)}</div>` : rems().length ? `<div class="opts"><button data-race="point">🏁 Перегони до точки</button><button data-race="checks">👁 Хто більше перевірок</button></div><div class="muted">Переможець отримує ${RACE_PRIZE} ₴ у гаманець.</div>` : '<div class="muted">Змагання з’являться, коли до гри приєднається друг.</div>'}` : ''}</div>
     <div class="sec" id="mGarage"><h3>🔧 Гараж</h3><div class="bank">👛 Гаманець: ${BANK.toLocaleString('uk-UA')} ₴</div>
       ${UPG.map(u => { const lv = UP[u.id], pr = u.price[lv]; return `<div class="up"><div class="t">${u.ic} ${u.name} <span class="lv">${'★'.repeat(lv)}${'☆'.repeat(u.price.length - lv)}</span><small>${u.d}</small></div><button data-up="${u.id}" ${pr == null || BANK < pr ? 'disabled' : ''}>${pr == null ? 'Максимум' : pr.toLocaleString('uk-UA') + ' ₴'}</button></div>`; }).join('')}
-      <div class="muted">Заробіток кожного дня додається в гаманець, коли день закінчується.</div></div>
+      ${[['🕶 Оправи', FRAMES], ['🔍 Лінзи', LENSES]].map(([h, LIST]) => `<div class="shopH">${h}</div>` + LIST.map(it => `<div class="up${owned(it) ? ' own' : ''}"><div class="t">${it.ic || ''} ${it.name}<small>${it.s} · ціна для клієнта від ${it.price} ₴</small></div>${owned(it) ? '<span class="have">✅ є</span>' : `<button data-buy="${it.id}" ${BANK < it.cost ? 'disabled' : ''}>${it.cost.toLocaleString('uk-UA')} ₴</button>`}</div>`).join('')).join('')}
+      <div class="muted">Заробіток кожного дня додається в гаманець, коли день закінчується. Що більше оправ і лінз — то частіше вгадаєш, що потрібно клієнту.</div></div>
     <div class="sec"><h3>🏅 Нагороди · ${achN()} з ${ACH.length}</h3><div class="ach">${ACH.map(a => `<div class="${ACHS[a.id] ? 'on' : ''}"><span>${a.ic}</span><b>${a.n}</b><small>${a.d}${a.r ? ` · +${a.r.toLocaleString('uk-UA')} ₴` : ''}</small></div>`).join('')}</div></div>
     <div class="sec"><h3>📈 Рекорди</h3><div class="mgrid g2">${Object.keys(REC_T).map(k => `<div><b>${REC[k] ? REC_T[k][2](REC[k]) : '—'}</b>${REC_T[k][0]} ${REC_T[k][1]}</div>`).join('')}</div></div>
     <div class="sec"><h3>🎨 Бус: колір і наліпка</h3><div class="swatches">${VCOL.map((c, k) => `<button data-col="${k}" class="${k === MYCOL ? 'sel' : ''}" style="background:${c[0]}" aria-label="${c[1]}"></button>`).join('')}</div>
@@ -1341,14 +1393,15 @@ function renderMenu(soft) {
       <button id="mFS" style="grid-column:1/-1">⛶ ${inFS() ? 'Вийти з повного екрана' : 'На весь екран'}</button></div>
       ${!canFS && !isStandalone() ? '<div class="muted">На iPhone: Поділитися ⬆️ → «На початковий екран» — гра відкриватиметься як застосунок, на весь екран, без панелей браузера.</div>' : ''}</div>
     <div class="sec"><details><summary>❓ Як грати</summary>
-      Шукай людей з бульбашкою <b>?</b> — під’їдь і запроси на безкоштовну перевірку зору. Підбери лінзи, щоб людина прочитала таблицю, і запропонуй оправу.
-      Готові окуляри (📦 на карті) довези в руки. Брудному бусу довіряють менше — заїжджай на автомийку 🚿.<br><br>
+      Шукай людей з бульбашкою <b>?</b> — під’їдь і запроси на безкоштовну перевірку зору. Перевірка — 4 кроки, від кожного залежить <b>задоволеність</b> клієнта:
+      1) підбери лінзу для <b>кожного ока</b> (вони можуть відрізнятися); 2) обери слова діагнозу; 3) вгадай оправу і 4) лінзи за описом людини. Задоволеність нижче 40% — клієнт піде без покупки.
+      Коли окуляри готові, <b>забери коробку в офісі</b> (👓 на мапі, пригальмуй на паркінгу) і довези в руки (📦). Брудному бусу довіряють менше — заїжджай на автомийку 🚿.<br><br>
       <b>Камера:</b> крути її пальцем (на ПК — мишкою) по вільному місцю екрана; коли їдеш, вона сама вертається за бус.<br>
       <b>Дні:</b> щодня план більший, а часу менше; клієнти частіше в далеких селах. Виконав план — переходиш на наступний день. Увечері вмикаються фари й ліхтарі.<br>
       <b>Погода:</b> ❄️ сніжок, ☀️ ясно, 🌧 мокрий сніг з дощем, 🧊 ожеледиця — на слизькому бус ковзає.<br>
       <b>Особливі клієнти:</b> 👵 бабуся ходить повільно, але приведе подруг; 💼 бізнесмен чекає лише 55 с і дає чайові; 🧒 дитина хоче тільки яскраву оправу; 📱 блогерка за ідеальну роботу приводить підписників.<br>
       <b>Події:</b> 🎪 ярмарок з натовпом клієнтів, 🚧 ремонт дороги, 🚜 повільний трактор.<br>
-      <b>Гараж:</b> заробіток іде в гаманець — купуй двигун, шини, гучномовець і авторефрактометр.<br>
+      <b>Гараж:</b> заробіток іде в гаманець — купуй двигун, шини, гучномовець, авторефрактометр, нові оправи й лінзи.<br>
       <b>Мапа 🗺:</b> торкнись мінімапи — відкриється велика мапа з назвами місць і сіл. Торкнись на ній будь-де — поставиш точку 📍 (стрілка над бусом веде туди, друзі теж її бачать). Жовтим підсвічено квартали, де зараз багато клієнтів.<br>
       <b>Пальне:</b> бак витрачається в дорозі — заправляйся на АЗС ⛽ (на далекі села плануй маршрут).<br>
       <b>Завдання міста 📋:</b> встигни до вказаної години перевірити зір людям у потрібному місці — місто заплатить.<br>
@@ -1365,6 +1418,7 @@ function renderMenu(soft) {
   const on = (id, f) => { const el = $(id); if (el) el.onclick = e => { e.stopPropagation(); f(); }; };
   on('mResume', closeMenu);
   $('menuBody').querySelectorAll('[data-up]').forEach(b => b.onclick = e => { e.stopPropagation(); buyUp(b.dataset.up); });
+  $('menuBody').querySelectorAll('[data-buy]').forEach(b => b.onclick = e => { e.stopPropagation(); buyItem(b.dataset.buy); });
   $('menuBody').querySelectorAll('[data-col]').forEach(b => b.onclick = e => { e.stopPropagation(); setColor(+b.dataset.col); });
   $('menuBody').querySelectorAll('[data-emo]').forEach(b => b.onclick = e => { e.stopPropagation(); emote(b.dataset.emo); });
   $('menuBody').querySelectorAll('[data-stk]').forEach(b => b.onclick = e => { e.stopPropagation(); setSticker(+b.dataset.stk); });
@@ -1555,15 +1609,33 @@ function action() {
 // ---------------------------------------------------------------- modal: eye test & frames
 const modal = $('modal');
 const FRAMES = [
-  { id: 'classic', name: 'Класика', price: 850, s: 'чорна прямокутна', day: 1 },
-  { id: 'bright', name: 'Яскрава', price: 1250, s: 'кругла кольорова', day: 1 },
-  { id: 'premium', name: 'Преміум', price: 2300, s: 'титан, золото', day: 1 },
-  { id: 'sun', name: 'Сонцезахисні', price: 1100, s: 'з UV-фільтром', day: 2 },
-  { id: 'kids', name: 'Дитячі', price: 900, s: 'гнучкі, не ламаються', day: 2 },
-  { id: 'sport', name: 'Спортивні', price: 1500, s: 'міцні, не злітають', day: 3 },
+  { id: 'classic', name: 'Класика', price: 850, s: 'чорна прямокутна', cost: 0 },
+  { id: 'bright', name: 'Яскрава', price: 1250, s: 'кругла кольорова', cost: 0 },
+  { id: 'kids', name: 'Дитячі', price: 900, s: 'гнучкі, не ламаються', cost: 2500 },
+  { id: 'sun', name: 'Сонцезахисні', price: 1100, s: 'з UV-фільтром', cost: 3000 },
+  { id: 'sport', name: 'Спортивні', price: 1500, s: 'міцні, не злітають', cost: 4000 },
+  { id: 'premium', name: 'Преміум', price: 2300, s: 'титан, золото', cost: 6000 },
 ];
-const frameOn = id => FRAMES.find(f => f.id === id).day <= S.day;
-const PREF = { classic: 'Хочу щось класичне, без вибриків', bright: 'Хочу яскраві, щоб онуки сказали «вау»!', premium: 'Хочу найкращі, на якості не економлю', sun: 'Хочу сонцезахисні — сніг на сонці аж сліпить!', kids: 'Хочу такі, щоб не зламались на перерві!', sport: 'Займаюсь спортом — потрібні міцні, щоб не злітали' };
+const LENSES = [
+  { id: 'basic', ic: '🔘', name: 'Звичайні', price: 350, s: 'прості й недорогі', cost: 0 },
+  { id: 'blue', ic: '💻', name: 'Антиблік', price: 650, s: 'для екранів і комп’ютера', cost: 0 },
+  { id: 'poly', ic: '🛡', name: 'Ударостійкі', price: 700, s: 'не б’ються — для дітей і спорту', cost: 2500 },
+  { id: 'photo', ic: '🌗', name: 'Хамелеон', price: 900, s: 'темніють на сонці', cost: 3500 },
+  { id: 'thin', ic: '💎', name: 'Тонкі 1.67', price: 1100, s: 'тонкі й легкі при сильному зорі', cost: 5000 },
+  { id: 'prog', ic: '👓', name: 'Прогресивні', price: 1400, s: 'і вдалину, і зблизька', cost: 7000 },
+];
+// куплені в гаражі оправи й лінзи
+const SHOP = new Set((v => Array.isArray(v) ? v : [])(LS.get('vo-shop', [])));
+const owned = it => !it.cost || SHOP.has(it.id);
+const frameOn = id => owned(FRAMES.find(f => f.id === id));
+const PREF = { classic: 'Мені щось класичне, без вибриків', bright: 'Хочу яскраве, щоб усі помітили!', premium: 'Хочу найкраще, на якості не економлю', sun: 'Сонце й сніг аж сліплять — захистіть очі!', kids: 'Хочу такі, щоб не зламались на перерві!', sport: 'Займаюсь спортом — потрібні міцні, щоб не злітали' };
+const LPREF = { basic: 'Мені аби бачити — і щоб недорого', blue: 'Цілими днями дивлюсь в екран — очі втомлюються', poly: 'Окуляри в мене постійно падають і б’ються', photo: 'Я багато на вулиці й за кермом — сонце сліпить', thin: 'Старі скельця товсті й важкі, як лупи', prog: 'Хочу бачити і вдалину, і газету — без двох пар окулярів' };
+function buyItem(id) {
+  const it = FRAMES.find(x => x.id === id) || LENSES.find(x => x.id === id); if (!it || owned(it)) return;
+  if (BANK < it.cost) { sfx.bad(); toast(`Не вистачає ${(it.cost - BANK).toLocaleString('uk-UA')} ₴ — попрацюй ще 🙂`); return; }
+  BANK -= it.cost; SHOP.add(id); LS.set('vo-bank', BANK); LS.set('vo-shop', [...SHOP]); sfx.coin(); fanfare();
+  toast(`${FRAMES.includes(it) ? '🕶 Нова оправа' : '🔍 Нові лінзи'}: ${it.name}! Тепер можна пропонувати клієнтам`); renderMenu();
+}
 function frameSVG(id) {
   if (id === 'classic') return `<svg viewBox="0 0 120 50"><g fill="none" stroke="#1d1d1d" stroke-width="5"><rect x="8" y="10" width="44" height="30" rx="6"/><rect x="68" y="10" width="44" height="30" rx="6"/><path d="M52 20q8-6 16 0"/></g></svg>`;
   if (id === 'bright') return `<svg viewBox="0 0 120 50"><g fill="none" stroke-width="5"><circle cx="32" cy="26" r="19" stroke="#e0453a"/><circle cx="88" cy="26" r="19" stroke="#2f8fcf"/><path d="M51 22q9-7 18 0" stroke="#f5b400"/></g></svg>`;
@@ -1583,106 +1655,167 @@ function drawChart(c) {
     y += s * 1.28 + 4;
   });
 }
+// ---- перевірка: два ока → діагноз → оправа → лінзи; від кожного кроку залежить задоволеність клієнта
+const DX_INFO = { 'Міопія': 'короткозорість: погано бачить вдалину, лінзи «мінус»', 'Гіперметропія': 'далекозорість: погано бачить зблизька, лінзи «плюс»', 'Пресбіопія': 'вікова далекозорість, буває після 45 років', 'Анізометропія': 'ока помітно різні — різниця від 1 D' };
+const DX_FAKE = ['Глаукома', 'Катаракта', 'Масло', 'Терапія', 'Кон’юнктивіт', 'Ячмінь', 'Дальтонізм', 'Ангіна', 'Вітамін', 'Мігрень'];
+const fmtD = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
+function satHTML(v) { return `<div class="sat" id="sat"><span>${v >= 70 ? '😊' : v >= 45 ? '🙂' : v >= 30 ? '😕' : '😠'} Задоволеність</span><div class="rbar"><i style="width:${v}%"></i></div><b>${Math.round(v)}%</b></div>`; }
 function openCheck(p) {
-  S.mode = 'modal'; const c = p.cust; let lens = UP.device ? Math.round(c.d / 2 / 0.5) * 0.5 : 0, lastErr = Math.abs(c.d - lens);
+  S.mode = 'modal'; const c = p.cust;
+  if (c.dR == null) eyes(c);   // клієнт зі старої версії (кооператив)
   const out = { pid: peds.indexOf(p), reviews: [], sale: null, referral: false, my: {} };
+  const ck = { p, c, out, sat: 50, frame: null, lensT: null, misses: 0 };
+  const dev = v => UP.device ? Math.round(v / 2 / 0.5) * 0.5 : 0;
+  const L = { R: dev(c.dR), L: dev(c.dL) }, last = { R: Math.abs(c.dR - L.R), L: Math.abs(c.dL - L.L) }, D = { R: c.dR, L: c.dL };
+  let eye = 'R';
   modal.style.display = 'flex';
-  modal.innerHTML = `<div class="card">
-    <div class="van-in"><span class="tag">Крок 1 · Перевіримо зір — безкоштовно</span><h2>${c.name}, ${c.age} р.</h2><p class="quote">«${c.complaint}»</p>${CT_TAG[c.type] ? `<div class="hint" style="margin-top:6px;font-weight:800">${CT_TAG[c.type]}</div>` : ''}</div>
+  modal.innerHTML = `<div class="card">${satHTML(ck.sat)}
+    <div class="van-in"><span class="tag">Крок 1 з 4 · Перевіримо зір — кожне око окремо</span><h2>${c.name}, ${c.age} р.</h2><p class="quote">«${c.complaint}»</p>${CT_TAG[c.type] ? `<div class="hint" style="margin-top:6px;font-weight:800">${CT_TAG[c.type]}</div>` : ''}</div>
     <div class="check"><canvas id="chart" width="440" height="560"></canvas>
-      <div class="lens"><div class="lbl">Пробна лінза</div>
-        <div class="lensrow"><button id="lm">−</button><div id="lv">0.00</div><button id="lp">+</button></div>
+      <div class="lens"><div class="lbl" id="eyeLbl"></div>
+        ${['R', 'L'].map(e => `<div class="eye" data-e="${e}"><div class="en">${e === 'R' ? '👁 Праве (OD)' : '👁 Ліве (OS)'}</div><div class="lensrow"><button data-m="${e}">−</button><div id="lv${e}">0.00</div><button data-p="${e}">+</button></div><div class="rows" id="rows${e}"></div></div>`).join('')}
         <div class="react" id="react">«Подивлюсь на таблицю...»</div>
-        <div class="rows" id="rows"></div>
         ${UP.device ? '<div class="hint" id="dev" style="font-weight:800;color:#1f6f9f"></div>' : ''}
-        <div class="hint">Підказка: «мінус» — для тих, хто погано бачить вдалину, «плюс» — для тих, хто погано бачить зблизька. Підбирай, доки клієнт не прочитає всі 7 рядків.</div>
+        <div class="hint">Перевір обидва ока — вони можуть відрізнятися! Торкнись ока, щоб закрити інше заслінкою. «Мінус» — для тих, хто погано бачить вдалину, «плюс» — зблизька.</div>
         <button class="primary" id="ok">Зір підібрано ✔</button>
       </div></div></div>`;
   const chart = $('chart'); drawChart(chart);
+  const rowsOf = err => Math.max(1, Math.min(7, 7 - Math.round(err * 2)));
   const upd = (changed) => {
-    const err = Math.abs(c.d - lens);
+    const err = Math.abs(D[eye] - L[eye]);
     chart.style.filter = `blur(${(err * 2.2).toFixed(1)}px)`;
-    $('lv').textContent = (lens > 0 ? '+' : lens < 0 ? '−' : '') + Math.abs(lens).toFixed(2) + ' D';
-    const rows = Math.max(1, Math.min(7, 7 - Math.round(err * 2)));
-    $('rows').innerHTML = 'Читає рядків: ' + Array.from({ length: 7 }, (_, k) => `<i class="${k < rows ? 'on' : ''}"></i>`).join('') + ` ${rows}/7`;
+    for (const e of ['R', 'L']) {
+      $('lv' + e).textContent = fmtD(L[e]) + ' D';
+      const r = rowsOf(Math.abs(D[e] - L[e]));
+      $('rows' + e).innerHTML = Array.from({ length: 7 }, (_, k) => `<i class="${k < r ? 'on' : ''}"></i>`).join('') + ` ${r}/7`;
+      modal.querySelector(`.eye[data-e="${e}"]`).classList.toggle('on', e === eye);
+    }
+    $('eyeLbl').textContent = eye === 'R' ? 'Ліве око закрите — дивиться правим' : 'Праве око закрите — дивиться лівим';
     let r;
-    if (!changed) r = err === 0 ? '«Та я все бачу чудово!»' : err >= 2 ? '«Ой, бачу лише верхню букву...»' : '«Щось розмито, особливо внизу»';
-    else if (err === 0) { r = '«Ого! Бачу навіть найменші букви! Ідеально!» 🤩'; sfx.good(); }
-    else if (err < lastErr) { r = pick(['«Краще! Ще трошки...» 👍', '«О, вже чіткіше!»', '«Так-так, краще!»']); sfx.click(); }
+    if (!changed) r = err === 0 ? '«Цим оком я все бачу чудово!»' : err >= 2 ? '«Ой, бачу лише верхню букву...»' : '«Щось розмито, особливо внизу»';
+    else if (err === 0) { r = '«Ого! Бачу навіть найменші букви!» 🤩'; sfx.good(); }
+    else if (err < last[eye]) { r = pick(['«Краще! Ще трошки...» 👍', '«О, вже чіткіше!»', '«Так-так, краще!»']); sfx.click(); }
     else { r = pick(['«Ой, гірше стало...» 😵', '«Ні-ні, все попливло»', '«Гірше!»']); sfx.click(); }
-    $('react').textContent = r; lastErr = err;
-    if ($('dev')) $('dev').textContent = err === 0 ? '🔬 Прилад: лінза ідеальна ✔' : `🔬 Прилад: тисни «${c.d > lens ? '+' : '−'}»`;
+    $('react').textContent = r; last[eye] = err;
+    if ($('dev')) $('dev').textContent = err === 0 ? '🔬 Прилад: для цього ока лінза ідеальна ✔' : `🔬 Прилад: тисни «${D[eye] > L[eye] ? '+' : '−'}»`;
   };
-  $('lm').onclick = () => { if (lens > -6) { lens -= 0.5; upd(true); } };
-  $('lp').onclick = () => { if (lens < 6) { lens += 0.5; upd(true); } };
+  modal.querySelectorAll('.eye').forEach(el => el.onclick = () => { if (eye !== el.dataset.e) { eye = el.dataset.e; sfx.click(); upd(false); } });
+  modal.querySelectorAll('[data-m]').forEach(b => b.onclick = e => { e.stopPropagation(); eye = b.dataset.m; if (L[eye] > -6) { L[eye] -= 0.5; upd(true); } });
+  modal.querySelectorAll('[data-p]').forEach(b => b.onclick = e => { e.stopPropagation(); eye = b.dataset.p; if (L[eye] < 6) { L[eye] += 0.5; upd(true); } });
   $('ok').onclick = () => {
-    const err = Math.abs(c.d - lens);
-    if (err === 0 && c.d !== 0) out.my.perfect = 1;
-    if (c.d === 0 && err === 0) {
-      out.reviews.push(5); out.referral = c.type === 'blogger' ? 4 : 2; sfx.good(); if (c.type === 'blogger') out.my.viral = 1;
-      return finishCard(out, '👁️ 100%', `Зір у ${c.name} — відмінний! Окуляри не потрібні.`, '«Дякую! Розкажу сусідам про вас!» — кілька людей поруч теж захотіли перевіритись.');
+    const eR = Math.abs(c.dR - L.R), eL = Math.abs(c.dL - L.L);
+    const pts = e => e === 0 ? 12 : e <= 0.5 ? 4 : e <= 1 ? -6 : -15;
+    ck.sat = Math.max(0, Math.min(100, ck.sat + pts(eR) + pts(eL)));
+    ck.lens = { ...L }; ck.err = Math.max(eR, eL);
+    if (eR === 0 && eL === 0 && c.d !== 0) out.my.perfect = 1;
+    if (c.dR === 0 && c.dL === 0) {
+      if (ck.err === 0) {
+        out.reviews.push(5); out.referral = c.type === 'blogger' ? 4 : 2; sfx.good(); if (c.type === 'blogger') out.my.viral = 1;
+        return finishCard(out, '👁️ 100%', `Зір у ${c.name} — відмінний! Окуляри не потрібні.`, '«Дякую! Розкажу сусідам про вас!» — кілька людей поруч теж захотіли перевіритись.');
+      }
+      out.reviews.push(3); sfx.bad();
+      return finishCard(out, '🤨', 'Окуляри не знадобились', `«Здається, з цими лінзами гірше, ніж без них... Мабуть, зір у мене нормальний.» — у ${c.name} здоровий зір: обидва ока бачать без лінз (0.00).`);
     }
-    if (err >= 1.5) {
+    if (ck.err >= 1.5) {
       out.reviews.push(2); sfx.bad();
-      return finishCard(out, '😕', 'Лінзу підібрано неточно.', `«Я все ще погано бачу... Мабуть, не буду замовляти.» — ${c.name} пішла без окулярів. Наступного разу підбирай уважніше: стеж за кількістю прочитаних рядків.`);
+      return finishCard(out, '😕', 'Лінзи підібрано неточно', `«Я все ще погано бачу... Мабуть, не буду замовляти.» — ${c.name} пішла без окулярів. Підбирай уважніше: стеж, скільки рядків читає <b>кожне</b> око.`);
     }
-    openFrames(p, lens, err, out);
+    stepWords(ck);
   };
   upd(false);
 }
-function openFrames(p, lens, err, out) {
-  const c = p.cust;
-  const lensPrice = 350 + Math.round(Math.abs(lens) * 100);
-  const FR = FRAMES.filter(f => f.day <= S.day);
-  const prices = FR.map(f => Math.round(f.price * rand(.9, 1.15) / 10) * 10);
-  const prefIdx = Math.max(0, FR.findIndex(f => f.id === c.pref));
-  const granny = c.type === 'granny'; let chain = false;
+function satBump(ck, v, el) {
+  ck.sat = Math.max(0, Math.min(100, ck.sat + v));
+  const old = $('sat'); if (old) { old.outerHTML = satHTML(ck.sat); const n = $('sat'); n.classList.add(v >= 0 ? 'up' : 'down'); }
+  if (el) { el.classList.remove('shake'); void el.offsetWidth; if (v < 0) el.classList.add('shake'); }
+}
+function stepWords(ck) {
+  const c = ck.c, right = c.dx;
+  const pool = ['Міопія', 'Гіперметропія', 'Пресбіопія', 'Анізометропія'].filter(w => right.includes(w) || w === 'Міопія' || w === 'Гіперметропія' || Math.random() < 0.6);
+  const fake = DX_FAKE.slice().sort(() => Math.random() - 0.5).slice(0, 8 - pool.length);
+  const words = [...pool, ...fake].sort(() => Math.random() - 0.5);
+  modal.innerHTML = `<div class="card">${satHTML(ck.sat)}
+    <div class="van-in"><span class="tag">Крок 2 з 4 · Діагноз</span><h2>Праве ${fmtD(ck.lens.R)} · Ліве ${fmtD(ck.lens.L)}</h2><p class="quote">${c.name}, ${c.age} р.: «Що там у мене, лікарю?»</p></div>
+    <div class="body"><div class="say" style="padding:0 0 10px">Обери всі слова, які стосуються діагнозу ${c.name}. За кожне правильне задоволеність росте, за зайве — падає.</div>
+      <div class="words">${words.map(w => `<button data-w="${w}">${w}</button>`).join('')}</div>
+      <details class="crib"><summary>📖 Шпаргалка</summary>${Object.entries(DX_INFO).map(([k, v]) => `<div><b>${k}</b> — ${v}</div>`).join('')}</details>
+      <button class="primary" id="dxOk" style="margin-top:12px">Діагноз поставлено ✔</button></div></div>`;
+  modal.querySelectorAll('[data-w]').forEach(b => b.onclick = () => {
+    if (b.disabled) return; b.disabled = true;
+    if (right.includes(b.dataset.w)) { b.classList.add('ok'); sfx.good(); satBump(ck, 8); }
+    else { b.classList.add('bad'); sfx.bad(); satBump(ck, -8, b); }
+  });
+  $('dxOk').onclick = () => {
+    const missed = right.filter(w => !modal.querySelector(`[data-w="${w}"]`).classList.contains('ok'));
+    if (missed.length) { satBump(ck, -5 * missed.length); toast(`🩺 Пропущено: ${missed.join(', ')}`, 'dx', 3); }
+    else if (right.length) { ck.out.my.dx = 1; }
+    stepPick(ck, 'frame');
+  };
+}
+// крок 3 — оправа, крок 4 — лінзи: вгадай за описом клієнта, що йому треба
+function stepPick(ck, kind) {
+  const c = ck.c, isF = kind === 'frame', LIST = isF ? FRAMES : LENSES, need = isF ? c.pref : c.lens;
+  const granny = isF && c.type === 'granny'; let misses = 0;
   const holK = holOf(S.day) ? 2 : 1;
-  const tight = Math.random() < 0.22 && prefIdx > 0;
-  const budget = tight ? prices[prefIdx] + lensPrice - 150 : prices[prefIdx] + lensPrice + Math.round(rand(100, 700) / 10) * 10;
-  modal.innerHTML = `<div class="card">
-    <div class="van-in"><span class="tag">Крок 2 · Підберемо окуляри</span><h2>Лінзи ${lens > 0 ? '+' : lens < 0 ? '−' : ''}${Math.abs(lens).toFixed(2)} D · ${lensPrice} ₴</h2><p class="quote">«${PREF[c.pref]}»</p></div>
-    <div class="frames">${FR.map((f, k) => `<div class="frame" data-k="${k}">${frameSVG(f.id)}<div class="n">${f.name}</div><div class="s">${f.s}</div><div class="p">${prices[k] + lensPrice} ₴</div></div>`).join('')}</div>
+  const strong = Math.max(Math.abs(ck.lens.R), Math.abs(ck.lens.L));
+  const price = it => isF ? it.price : Math.round((it.price + strong * 80) / 10) * 10;
+  modal.innerHTML = `<div class="card">${satHTML(ck.sat)}
+    <div class="van-in"><span class="tag">Крок ${isF ? 3 : 4} з 4 · ${isF ? 'Оправа' : 'Лінзи'}</span><h2>${c.name}, ${c.age} р.</h2>
+      <div class="look">🧍 ${c.look}</div>${isF ? '' : `<div class="hint" style="margin-top:4px">Оправа: ${ck.frame.name}</div>`}</div>
+    <div class="frames">${LIST.map((it, k) => { const lock = !owned(it); return `<div class="frame${lock ? ' lock' : ''}" data-k="${k}">${isF ? frameSVG(it.id) : `<div class="lic">${it.ic}</div>`}<div class="n">${lock ? '🔒 ' : ''}${it.name}</div><div class="s">${it.s}</div><div class="p">${lock ? 'у гаражі ' + it.cost.toLocaleString('uk-UA') + ' ₴' : price(it) + ' ₴'}</div></div>`; }).join('')}</div>
     ${granny ? '<div style="padding:8px 20px 0"><button class="sec" id="chain">🔗 Запропонувати ланцюжок для окулярів · +150 ₴</button></div>' : ''}
-    <div class="say" id="say">Ціна вказана разом з лінзами. Оберіть оправу для клієнта.${holK > 1 ? ' 🎁 Сьогодні свято — чайові подвійні!' : ''}</div>
+    <div class="say" id="say">${isF ? 'Яка оправа пасуватиме цій людині? Вгадай з першого разу — задоволеність зросте.' : 'Які лінзи потрібні? Подумай, чим людина займається.'}${holK > 1 && isF ? ' 🎁 Сьогодні свято — чайові подвійні!' : ''}</div>
     <div style="padding:0 20px 18px"><button class="ghost" id="no">Клієнт іде без покупки</button></div></div>`;
+  let chain = false;
   if (granny) $('chain').onclick = () => {
-    chain = !chain; sfx.click();
+    chain = !chain; sfx.click(); ck.chain = chain;
     $('chain').textContent = chain ? '✅ Ланцюжок додано · +150 ₴ (натисни, щоб прибрати)' : '🔗 Запропонувати ланцюжок для окулярів · +150 ₴';
-    $('say').textContent = chain ? '«Ой, ланцюжок! Тепер не загублю окуляри — беру!» 👵' : 'Ціна вказана разом з лінзами. Оберіть оправу для клієнта.';
-    modal.querySelectorAll('.frame .p').forEach((el, k) => (el.textContent = (prices[k] + lensPrice + (chain ? 150 : 0)) + ' ₴'));
+    $('say').textContent = chain ? '«Ой, ланцюжок! Тепер не загублю окуляри!» 👵' : 'Яка оправа пасуватиме цій людині?';
+  };
+  const choose = it => {
+    if (isF) { ck.frame = it; ck.fPrice = price(it); ck.fMatch = it.id === need; stepPick(ck, 'lens'); }
+    else { ck.lensT = it; ck.lPrice = price(it); ck.lMatch = it.id === need; checkout(ck); }
   };
   modal.querySelectorAll('.frame').forEach(el => el.onclick = () => {
-    const k = +el.dataset.k, total = prices[k] + lensPrice;
-    if (c.type === 'child' && FR[k].id !== 'bright' && FR[k].id !== 'kids') {
-      sfx.bad(); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
-      $('say').textContent = '«Ні-і-і! Хочу яскраві, як у супергероя!» 😤'; return;
+    const it = LIST[+el.dataset.k];
+    if (!owned(it)) { sfx.bad(); $('say').textContent = `🔒 ${it.name} ще не закуплено — відкрий у Гаражі за ${it.cost.toLocaleString('uk-UA')} ₴ (Меню → Гараж).`; return; }
+    if (it.id === need) {
+      sfx.good(); satBump(ck, misses ? 4 : 14);
+      $('say').textContent = misses ? '«О, оце вже краще!»' : pick(['«Саме те, що треба!» 😍', '«Як ви вгадали?!»', '«Ідеально!»']);
+      setTimeout(() => choose(it), 650); return;
     }
-    if (total > budget) {
-      sfx.bad(); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
-      $('say').textContent = `«Ой, ${total} ₴ — задорого для мене... Є щось дешевше?»`; return;
-    }
-    const match = k === prefIdx || (c.type === 'child' && (FR[k].id === 'kids' || FR[k].id === 'bright'));
-    const tip = ((match ? 150 : 0) + (c.type === 'biz' && err === 0 ? 450 : 0)) * holK;
-    if (c.type === 'granny' && match) out.my.granny = 1;
-    if (c.type === 'biz' && err === 0) out.my.biz = 1;
-    if (c.type === 'blogger' && match && err === 0) out.my.viral = 1;
-    if (FR[k].id === 'sun') out.my.shades = 1;
-    if (chain) out.my.chain = 1;
-    const extra = chain ? 150 : 0;
-    let score = err === 0 ? 5 : 4; if (!match) score -= 1;
-    out.reviews.push(Math.max(1, score));
-    if (c.type === 'granny' && match) out.referral = 2;
-    if (c.type === 'blogger' && match && err === 0) out.referral = 4;
-    out.sale = { name: c.name, total: total + tip + extra, i: p.i, j: p.j }; sfx.coin();
-    const say = c.type === 'biz' ? (err === 0 ? `«Швидко і якісно — поважаю. Ось ${450 * holK} ₴ чайових!» 💼` : '«Добре, але лінзу можна було точніше.»')
-      : c.type === 'granny' && match ? '«Ой, дякую, дитино! Усім подругам розкажу — чекайте гостей!» 👵'
-      : c.type === 'blogger' && match && err === 0 ? '«Ідеально! Вже виклала сторіз — до вас ідуть мої підписники!» 📱'
-      : c.type === 'child' ? '«Ура! Як у супергероя!» 🦸' : null;
-    finishCard(out, '👓', `Замовлення для ${c.name} оформлено!`,
-      `${say || (match ? `«Саме те, що я хотіла! Ось вам ще ${150 * holK} ₴ на каву» ☕` : '«Ну... хай буде ця.»')}${chain ? '<br>🔗 І ланцюжок — «щоб не загубити»!' : ''}${holK > 1 && tip ? '<br>🎁 Святкові чайові ×2!' : ''}<br><br><span class="yel">Виготовимо за 1 день</span> — коли окуляри будуть готові, на мапі з’явиться 📦. <b>Доставимо в руки</b> — оплата ${total + tip + extra} ₴ при отриманні.`);
+    misses++; sfx.bad(); satBump(ck, -10, el);
+    if (misses >= 2) { $('say').textContent = '«Ну... гаразд, хай буде це.» 😐'; setTimeout(() => choose(it), 900); return; }
+    $('say').textContent = `«Хм, це не зовсім моє... ${isF ? PREF[need] : LPREF[need]}»`;
   });
-  $('no').onclick = () => { out.reviews.push(3); finishCard(out, '🙂', 'Перевірку зроблено', '«Дякую за безкоштовну перевірку, подумаю над окулярами.»'); };
+  $('no').onclick = () => { ck.out.reviews.push(3); finishCard(ck.out, '🙂', 'Перевірку зроблено', '«Дякую за безкоштовну перевірку, подумаю над окулярами.»'); };
+}
+function checkout(ck) {
+  if (ck.chain) ck.sat = Math.min(100, ck.sat + 5);
+  const { c, out } = ck, holK = holOf(S.day) ? 2 : 1, sat = ck.sat, eyesOk = ck.err === 0;
+  if (sat < 40) {
+    out.reviews.push(sat < 25 ? 1 : 2); sfx.bad();
+    return finishCard(out, '😠', 'Клієнт пішов без покупки', `Задоволеність лише ${Math.round(sat)}%. «Щось мені все це не до душі...» — ${c.name} вирішила не замовляти. Уважніше з діагнозом, оправою й лінзами!`);
+  }
+  const stars = sat >= 85 ? 5 : sat >= 65 ? 4 : sat >= 50 ? 3 : 2;
+  out.reviews.push(stars);
+  const tip = ((sat >= 85 ? 150 : sat >= 70 ? 60 : 0) + (c.type === 'biz' && eyesOk && sat >= 75 ? 450 : 0)) * holK, extra = ck.chain ? 150 : 0;
+  const total = ck.fPrice + ck.lPrice + tip + extra;
+  if (c.type === 'granny' && sat >= 70) { out.my.granny = 1; out.referral = 2; }
+  if (c.type === 'biz' && eyesOk && sat >= 75) out.my.biz = 1;
+  if (c.type === 'blogger' && sat >= 90) { out.my.viral = 1; out.referral = 4; }
+  if (ck.frame.id === 'sun') out.my.shades = 1;
+  if (ck.chain) out.my.chain = 1;
+  out.sale = { name: c.name, total, i: ck.p.i, j: ck.p.j }; sfx.coin();
+  const say = c.type === 'biz' && out.my.biz ? `«Швидко і якісно — поважаю. Ось ${450 * holK} ₴ чайових!» 💼`
+    : out.my.granny ? '«Ой, дякую, дитино! Усім подругам розкажу — чекайте гостей!» 👵'
+    : out.my.viral ? '«Ідеально! Вже виклала сторіз — до вас ідуть мої підписники!» 📱'
+    : c.type === 'child' && ck.fMatch ? '«Ура! Як у супергероя!» 🦸'
+    : sat >= 85 ? `«Найкращі окуляри в моєму житті! Ось ${150 * holK} ₴ на каву» ☕` : sat >= 65 ? '«Дякую, гарно вийшло!»' : '«Ну... нормально.»';
+  finishCard(out, '👓', `Замовлення для ${c.name} оформлено! ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`,
+    `${say}${ck.chain ? '<br>🔗 І ланцюжок — «щоб не загубити»!' : ''}${holK > 1 && tip ? '<br>🎁 Святкові чайові ×2!' : ''}
+    <div class="recap">Праве ${fmtD(ck.lens.R)} · Ліве ${fmtD(ck.lens.L)} · ${ck.frame.name} ${ck.fMatch ? '✅' : '➖'} · ${ck.lensT.name} ${ck.lMatch ? '✅' : '➖'} · задоволеність ${Math.round(sat)}%</div>
+    <span class="yel">Окуляри виготовлять в офісі 👓</span> — коли будуть готові, <b>забери коробку в офісі</b> (👓 на мапі) і довези клієнту в руки. Оплата ${total} ₴ при отриманні.`);
 }
 function finishCard(out, icon, title, text) {
   modal.innerHTML = `<div class="card"><div class="body"><div class="big">${icon}</div><h2 style="text-align:center;margin:0 0 8px">${title}</h2><p style="font-weight:600;line-height:1.5">${text}</p><button class="primary" id="fin">Далі в дорогу 🚐</button></div></div>`;
@@ -1947,11 +2080,10 @@ function newDay() {
   if (NET.role !== 'guest') dayIntro(); updateHUD();
 }
 function dayIntro() {
-  const w = WX[S.wx] || WX.snow, h = holOf(S.day), nf = FRAMES.filter(f => f.day === S.day && S.day > 1);
+  const w = WX[S.wx] || WX.snow, h = holOf(S.day);
   toast(`☀️ День ${S.day} · 09:00 · план: ${dayGoal(S.day)} доставок`);
   setTimeout(() => toast(`${w.ic} ${WX_TIP[S.wx]}`), 1400);
   if (h) setTimeout(() => { toast(`${h.ic} Сьогодні ${h.n}! Подвійні чайові й більше особливих клієнтів`); fanfare(); }, 2800);
-  if (nf.length) setTimeout(() => toast(`🆕 Нові оправи: ${nf.map(f => f.name.toLowerCase()).join(' і ')}`), 4200);
 }
 function seedCustomers() {
   const town = Math.max(3, 7 - S.day);   // з кожним днем більше клієнтів у далеких селах
@@ -2141,6 +2273,8 @@ function drawMap(g, size, cx, cz, span, big) {
   if (S.race && S.race.k === 'point') { g.font = `${ic + 10}px sans-serif`; g.fillText('🏁', X(S.race.x), Z(S.race.z)); }
   const pr = big ? 7 : 6;
   for (const p of peds) if (p.flagged) { g.fillStyle = p.cust && p.cust.type && p.cust.type !== 'normal' ? '#d0679c' : '#2f8fcf'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X(p.g.position.x), Z(p.g.position.z), pr, 0, 7); g.fill(); g.stroke(); }
+  const offN = S.orders.filter(o => o.state === 'office' && ownerOk(o, NET.me)).length;
+  if (offN) { const px = X(OFFICE.x), pz = Z(OFFICE.z), pu = 1 + Math.sin(performance.now() / 200) * 0.15; g.fillStyle = 'rgba(245,211,58,.45)'; g.beginPath(); g.arc(px, pz, (big ? 26 : 16) * pu, 0, 7); g.fill(); g.font = `${ic + 6}px sans-serif`; g.fillText('📦', px + (big ? 18 : 11), pz - (big ? 18 : 11)); if (big) mapLabel(g, `Забрати: ${offN}`, px, pz + 34, 14, '#b07800'); }
   for (const o of S.orders) if (o.state === 'ready') { g.fillStyle = ownerOk(o, NET.me) ? '#f0b400' : PCOL[((o.on || 1) - 1) % 8] + '99'; g.strokeStyle = '#000'; g.lineWidth = 2; g.fillRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); g.strokeRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); }
   // точки 📍 (свої й друзів); своя за краєм мінімапи — на краю
   // точка — велика булавка з пульсом; на мінімапі за краєм — стрілка на краю з відстанню
@@ -2500,16 +2634,40 @@ function updateTraffic(dt) {
   }
 }
 function confetti(x, z) { burst(tmp.set(x, 2, z), ['#f5d33a', '#5cb3e6', '#e0453a', '#ffffff', '#39a86a'], 50, 5, 9, 7, 1, 1.6); }
+// маркер над офісом, коли там чекають мої коробки
+function updateOffice(t) {
+  const n = S.mode === 'title' ? 0 : S.orders.filter(o => o.state === 'office' && ownerOk(o, NET.me)).length;
+  if (n && !OFFICE.mk) OFFICE.mk = deliveryMarker(OFFICE.x, OFFICE.z, true);
+  if (OFFICE.mk) {
+    OFFICE.mk.visible = !!n;
+    if (n) { OFFICE.mk.children[2].position.y = 4 + Math.sin(t * 3) * 0.3; OFFICE.mk.children[1].scale.setScalar(1.3 + Math.sin(t * 4) * 0.1); }
+  }
+  if (n && S.mode === 'drive' && Math.hypot(van.pos.x - OFFICE.x, van.pos.z - OFFICE.z) < OFFICE.r + 10 && Math.abs(van.speed) > 7) toast('👓 Пригальмуй на паркінгу офісу — заберемо коробки', 'hq', 2);
+}
 function updateOrders(t) {
   for (const o of S.orders) {
     if (o.state === 'making' && S.time >= o.readyAt) {
-      o.state = 'ready';
-      const side = Math.floor(Math.random() * 4), n = [[0, -1], [1, 0], [0, 1], [-1, 0]][side], tg = rand(-10, 10);
-      o.x = blockC(o.i) + n[0] * 22.5 + (n[1] !== 0 ? tg : 0); o.z = blockC(o.j) + n[1] * 22.5 + (n[0] !== 0 ? tg : 0);
-      o.mk = ownerOk(o, NET.me); o.marker = deliveryMarker(o.x, o.z, o.mk);
-      if (o.mk) { sfx.good(); toast(`📦 Окуляри для ${o.name} готові — доставте в руки!`); }
-      if (o.owner && o.owner !== NET.me && NET.remotes[o.owner]) netSend({ t: 'toast', to: o.owner, text: `📦 Окуляри для ${o.name} готові — доставте в руки!`, snd: 'good' });
-      else if (!o.mk || !o.owner) netToast(`📦 Окуляри для ${o.name} готові — доставте в руки!`, 'good');
+      o.state = 'office'; NET.ts = 0;
+      const msg = `👓 Окуляри для ${o.name} готові — забери коробку в офісі!`;
+      if (ownerOk(o, NET.me)) { sfx.good(); toast(msg); }
+      if (o.owner && o.owner !== NET.me && NET.remotes[o.owner]) netSend({ t: 'toast', to: o.owner, text: msg, snd: 'good' });
+      else if (!o.owner) netToast(msg, 'good');
+    }
+    if (o.state === 'office') {
+      // забрати коробку: заїхати на паркінг офісу й пригальмувати
+      const at = (x, z, sp) => Math.hypot(x - OFFICE.x, z - OFFICE.z) < OFFICE.r && Math.abs(sp) < 7;
+      const me = ownerOk(o, NET.me) && at(van.pos.x, van.pos.z, van.speed);
+      const mate = !me && rems().find(r => ownerOk(o, r.id) && at(r.d.x, r.d.z, r.d.s));
+      if (me || mate) {
+        o.state = 'ready'; o.readyAt = S.time; NET.ts = 0;
+        const side = Math.floor(Math.random() * 4), n = [[0, -1], [1, 0], [0, 1], [-1, 0]][side], tg = rand(-10, 10);
+        o.x = blockC(o.i) + n[0] * 22.5 + (n[1] !== 0 ? tg : 0); o.z = blockC(o.j) + n[1] * 22.5 + (n[0] !== 0 ? tg : 0);
+        if (mate && !o.owner) { o.owner = mate.id; o.on = NET.nums[mate.id] || 2; }
+        if (me && !o.owner && NET.role !== 'solo') { o.owner = NET.me; o.on = NET.n; }
+        o.mk = ownerOk(o, NET.me); o.marker = deliveryMarker(o.x, o.z, o.mk);
+        const msg = `📦 Коробку для ${o.name} забрано — вези в руки (жовтий 📦 на мапі)`;
+        if (me) { sfx.coin(); toast(msg); } else netSend({ t: 'toast', to: mate.id, text: msg, snd: 'coin' });
+      }
     }
     if (o.state === 'ready' && ownerOk(o, NET.me) !== o.mk) { scene.remove(o.marker); o.mk = ownerOk(o, NET.me); o.marker = deliveryMarker(o.x, o.z, o.mk); }
     if (o.state === 'ready') {
@@ -2535,6 +2693,7 @@ function updateArrow(t) {
   if (van.fuel < 0.15 && gasZone) { target = [gasZone.cx, gasZone.cz, '#e0453a']; best = Math.hypot(van.pos.x - gasZone.cx, van.pos.z - gasZone.cz); }
   if (!target && WP.me) { target = [WP.me.x, WP.me.z, '#a020f0']; best = Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z); }
   if (!target) for (const o of S.orders) if (o.state === 'ready' && ownerOk(o, NET.me)) { const d = Math.hypot(van.pos.x - o.x, van.pos.z - o.z); if (d < best) { best = d; target = [o.x, o.z, '#f5d33a']; } }
+  if (!target && S.orders.some(o => o.state === 'office' && ownerOk(o, NET.me))) { target = [OFFICE.x, OFFICE.z, '#f5d33a']; best = Math.hypot(van.pos.x - OFFICE.x, van.pos.z - OFFICE.z); }
   if (!target) for (const p of peds) if (p.flagged && p.state === 'walk') { const d = p.g.position.distanceTo(van.pos); if (d < best) { best = d; target = [p.g.position.x, p.g.position.z, '#5cb3e6']; } }
   if (!target && van.dirt > 0.6 && washZone) { target = [washZone.cx, washZone.cz, '#7fa6c4']; best = Math.hypot(van.pos.x - washZone.cx, van.pos.z - washZone.cz); }
   arrow.visible = !!target && best > 12 && S.mode === 'drive';
@@ -3087,7 +3246,7 @@ function loop() {
     if (S.mode === 'drive') { S.cleanT += dt; if (S.cleanT > S.bestClean) S.bestClean = S.cleanT; }
     if (S.mode === 'drive') near = findNear();
   }
-  netTick(dt, t);
+  netTick(dt, t); updateOffice(t);
   updateArrow(t); updateLight(); updateEmotes(dt); updateSmoke(dt, t); updateTLights(S.time + 1000); updateHoliday(dt); updateWaypoints(t);
   if (RACE.g) { RACE.g.children[2].position.y = 6.5 + Math.sin(t * 3) * 0.3; RACE.g.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.05); }
   // підказка
@@ -3124,7 +3283,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
+window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, buyItem, SHOP, FRAMES, LENSES, OFFICE, newCustomer, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
