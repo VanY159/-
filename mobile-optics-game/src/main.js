@@ -1455,6 +1455,7 @@ const inp = () => ({
   left: keys.KeyA || keys.ArrowLeft || keys.TArrowLeft, right: keys.KeyD || keys.ArrowRight || keys.TArrowRight, brake: keys.Space || keys.TSpace,
 });
 
+const INTEREST = 1.75;   // зацікавленість перехожих: +75%
 function horn() {
   if (S.mode !== 'drive' || S.hornCool > S.time) return;
   S.hornCool = S.time + 4; sfx.horn();
@@ -1466,7 +1467,7 @@ function horn() {
 }
 function hornAt(x, z, u = 0) {
   let n = 0; u = Math.max(0, Math.min(2, u | 0));
-  for (const p of peds) if (p.state === 'walk' && !p.flagged && p.cool < S.time && Math.hypot(p.g.position.x - x, p.g.position.z - z) < 22 + u * 9 && Math.random() < 0.5 + u * 0.12) { flag(p, true); n++; }
+  for (const p of peds) if (p.state === 'walk' && !p.flagged && p.cool < S.time && Math.hypot(p.g.position.x - x, p.g.position.z - z) < 22 + u * 9 && Math.random() < Math.min(0.97, (0.5 + u * 0.12) * INTEREST)) { flag(p, true); n++; }
   return n;
 }
 
@@ -1538,7 +1539,7 @@ function action() {
   }
   if (near.type === 'gas') { refuel(); return; }
   const p = near.p, pid = peds.indexOf(p);
-  if (van.dirt > 0.6 && Math.random() < 0.65) {
+  if (van.dirt > 0.6 && Math.random() < 0.65 / INTEREST) {
     sfx.bad(); toast(`${p.cust.name}: «Фу, який брудний бус... Може іншим разом»`);
     if (NET.role === 'guest') netSend({ t: 'refuse', pid }); else { flag(p, false); p.cool = S.time + 30; repAdd(-2); }
     return;
@@ -2448,8 +2449,8 @@ function updatePeds(dt, t) {
   // нові потенційні клієнти
   S.flagTimer -= dt;
   if (S.flagTimer <= 0) {
-    S.flagTimer = 6 * (1.25 - S.rep / 200);
-    if (peds.filter(p => p.flagged).length < Math.min(12, 7 + S.day) + Math.round((S.rep - 50) / 12) + (holOf(S.day) ? 3 : 0)) {
+    S.flagTimer = 6 * (1.25 - S.rep / 200) / INTEREST;
+    if (peds.filter(p => p.flagged).length < Math.round((Math.min(12, 7 + S.day) + Math.round((S.rep - 50) / 12) + (holOf(S.day) ? 3 : 0)) * INTEREST)) {
       const all = peds.filter(p => p.state === 'walk' && !p.flagged && p.cool < S.time);
       const vill = Math.random() < Math.min(0.6, 0.1 + 0.08 * S.day), c = all.filter(p => isVillage(p.i, p.j) === vill);
       const pool = c.length ? c : all;
