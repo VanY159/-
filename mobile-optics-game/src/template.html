@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Мобільна Оптика — 3D гра</title>
+<style>
+:root{--blue:#5cb3e6;--blue2:#2f8fcf;--yellow:#f5d33a;--red:#e0453a;--ink:#1f2b36;--paper:#f7f9fb}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'Montserrat','Segoe UI',Arial,'DejaVu Sans',sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none;touch-action:none}
+#game{position:fixed;inset:0}
+#game canvas{display:block}
+.panel{background:rgba(255,255,255,.92);border-radius:14px;box-shadow:0 6px 20px rgba(20,40,60,.18)}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+#stats{position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;padding:8px 12px;font-weight:700;font-size:14px;line-height:1.55;min-width:150px}
+#stats .money{font-size:22px;color:#1a7f3c}
+#stats .brand{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.06em;color:var(--blue2);font-weight:900;text-transform:uppercase;margin-bottom:2px}
+#stats .brand i{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--blue)}
+#clock{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:6px 14px;text-align:center;font-weight:800}
+#clock .t{font-size:20px}
+#clock .goal{font-size:11px;color:#4b5b68;font-weight:700}
+#clock .bar{height:6px;background:#e3e9ee;border-radius:3px;margin-top:4px;overflow:hidden}
+#clock .bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--yellow));transition:width .4s}
+#minimap{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;width:150px;height:150px;border-radius:14px;border:3px solid #fff;box-shadow:0 6px 20px rgba(20,40,60,.25)}
+#orders{position:absolute;top:calc(170px + env(safe-area-inset-top));right:10px;width:150px;padding:8px 10px;font-size:12px;font-weight:600}
+#orders h4{margin:0 0 4px;font-size:12px;color:var(--blue2);text-transform:uppercase;letter-spacing:.05em}
+#orders .o{display:flex;justify-content:space-between;gap:4px;padding:3px 0;border-top:1px solid #e6ecf0}
+#orders .ready{color:#b07b00}
+#dirt{position:absolute;left:10px;top:calc(150px + env(safe-area-inset-top));padding:6px 10px;font-size:12px;font-weight:700;width:150px}
+#dirt .bar{height:7px;background:#e3e9ee;border-radius:4px;margin-top:3px;overflow:hidden}
+#dirt .bar b{display:block;height:100%;width:0;background:#7a5533}
+#prompt{position:absolute;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--yellow);color:var(--ink);font-weight:800;padding:10px 18px;border-radius:30px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:15px;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{transform:translateX(-50%) scale(1.06)}}
+#toast{position:absolute;left:50%;top:calc(90px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+#toast div{background:rgba(31,43,54,.9);color:#fff;padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;animation:tin .3s ease-out;text-align:center;max-width:86vw}
+@keyframes tin{from{opacity:0;transform:translateY(-10px)}}
+#touch{position:fixed;inset:auto 0 0 0;height:150px;display:none;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)}
+#touch button{pointer-events:auto;position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));width:74px;height:74px;border-radius:50%;border:none;font-size:28px;font-weight:900;background:rgba(255,255,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.25);color:var(--ink)}
+#touch button.on{background:var(--yellow)}
+#tL{left:14px}#tR{left:100px}
+#tG{right:14px;width:84px!important;height:96px!important;border-radius:22px!important;background:#bfe6c9!important}
+#tB{right:108px;border-radius:22px!important;background:#f4c6c1!important}
+#tH{right:24px;bottom:calc(126px + env(safe-area-inset-bottom))!important;width:56px!important;height:56px!important;font-size:22px!important}
+#start,#modal,#summary{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+#start{background:linear-gradient(180deg,rgba(92,179,230,.55),rgba(31,43,54,.7))}
+#modal,#summary{display:none;background:rgba(20,28,36,.55);backdrop-filter:blur(3px)}
+.card{background:var(--paper);border-radius:22px;max-width:560px;width:100%;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.card .top{background:var(--blue);color:#fff;padding:16px 20px 12px;border-radius:22px 22px 0 0;position:relative;overflow:hidden}
+.card .top h1{margin:0;font-size:28px;font-weight:900;letter-spacing:.02em}
+.card .top .sub{font-size:11px;letter-spacing:.28em;font-weight:700;opacity:.95}
+.card .body{padding:16px 20px 20px}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.steps span{background:#e8f4fb;color:#1f6f9f;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:800}
+.keys{font-size:13px;line-height:1.7;color:#3a4a57}
+.keys b{display:inline-block;background:#fff;border:1px solid #cdd6dd;border-bottom-width:3px;border-radius:6px;padding:0 6px;font-size:12px;margin-right:2px}
+button.primary{display:block;width:100%;margin-top:14px;border:none;border-radius:14px;padding:14px;font-size:18px;font-weight:900;background:var(--yellow);color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #c9a91a}
+button.primary:active{transform:translateY(3px);box-shadow:0 1px 0 #c9a91a}
+button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none;color:#5b6b78;font-weight:700;font-size:14px;cursor:pointer;padding:8px}
+.yel{display:inline-block;background:var(--yellow);border-radius:8px;padding:2px 8px;font-weight:800}
+.red{display:inline-block;background:var(--red);color:#fff;border-radius:20px;padding:2px 10px;font-weight:800;font-size:12px}
+/* інтерʼєр буса в модальному вікні */
+.van-in{background:
+  linear-gradient(90deg,transparent 0 10%,rgba(255,255,255,.9) 10% 90%,transparent 90%) 0 10px/100% 3px no-repeat,
+  linear-gradient(90deg,transparent 0 6%,rgba(255,255,255,.9) 6% 94%,transparent 94%) 0 22px/100% 3px no-repeat,
+  repeating-linear-gradient(45deg,#2a2e33 0 14px,#24282c 14px 15px),
+  #2a2e33;color:#fff;padding:34px 20px 16px;border-radius:22px 22px 0 0}
+.van-in .tag{display:inline-block;background:var(--blue);border-radius:20px;padding:4px 12px;font-size:12px;font-weight:800}
+.van-in h2{margin:8px 0 2px;font-size:24px}
+.van-in .quote{margin:0;font-style:italic;opacity:.9}
+.check{display:flex;gap:14px;padding:16px 20px;flex-wrap:wrap;justify-content:center}
+#chart{background:#fff;border-radius:10px;box-shadow:inset 0 0 0 1px #dfe5ea;width:220px;height:280px;transition:filter .35s}
+.lens{flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px}
+.lens .lbl{font-size:12px;font-weight:800;color:#5b6b78;text-transform:uppercase;letter-spacing:.06em}
+.lensrow{display:flex;align-items:center;gap:10px}
+.lensrow button{width:58px;height:58px;border-radius:16px;border:none;font-size:30px;font-weight:900;background:#e8f4fb;color:#1f6f9f;cursor:pointer}
+.lensrow button:active{background:var(--blue);color:#fff}
+#lv{flex:1;text-align:center;font-size:28px;font-weight:900}
+.react{background:#fff;border-radius:12px;padding:10px 12px;font-weight:700;min-height:44px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.rows{font-size:13px;font-weight:700;color:#5b6b78}
+.rows i{display:inline-block;width:14px;height:8px;border-radius:2px;background:#dfe5ea;margin-right:2px}
+.rows i.on{background:#39a86a}
+.hint{font-size:11px;color:#7a8893}
+.frames{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:16px 20px 4px}
+.frame{background:#fff;border-radius:16px;padding:10px 8px;text-align:center;cursor:pointer;border:3px solid transparent;box-shadow:0 3px 10px rgba(0,0,0,.08);transition:transform .15s}
+.frame:hover{transform:translateY(-3px);border-color:var(--blue)}
+.frame svg{width:100%;height:56px}
+.frame .n{font-weight:900;font-size:14px}
+.frame .p{font-weight:800;color:#1a7f3c;font-size:15px}
+.frame .s{font-size:11px;color:#7a8893}
+.shake{animation:shake .4s;border-color:var(--red)!important}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.say{margin:8px 20px 0;background:#fff;border-radius:12px;padding:10px 12px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.big{font-size:44px;text-align:center;margin:6px 0}
+.sumgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.sumgrid div{background:#fff;border-radius:14px;padding:10px;text-align:center;font-weight:700;font-size:13px;color:#5b6b78;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.sumgrid b{display:block;font-size:24px;color:var(--ink)}
+.stars{color:#f2b600;letter-spacing:2px}
+@media (max-width:600px){
+  #stats{font-size:12px;min-width:120px;padding:6px 10px}#stats .money{font-size:18px}
+  #minimap{width:110px;height:110px}#orders{top:calc(128px + env(safe-area-inset-top));width:110px;font-size:11px}
+  #dirt{width:120px;top:calc(132px + env(safe-area-inset-top))}
+  #clock{top:calc(64px + env(safe-area-inset-top));left:auto;right:auto;transform:none;left:10px;display:none}
+  .card .top h1{font-size:22px}
+  #toast{top:calc(190px + env(safe-area-inset-top))}
+}
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud">
+  <div id="stats" class="panel">
+    <div class="brand"><i></i>Мобільна оптика</div>
+    <div class="money">₴ <span id="sMoney">0</span></div>
+    <div>⭐ <span id="sRate">—</span> · 👁 <span id="sChecks">0</span></div>
+    <div>👓 <span id="sSold">0</span> · 📦 <span id="sDeliv">0</span></div>
+  </div>
+  <div id="clock" class="panel"><div class="t" id="cTime">09:00</div><div class="goal" id="cGoal">План: 6 доставок</div><div class="bar"><b id="cBar"></b></div></div>
+  <canvas id="minimap" width="300" height="300"></canvas>
+  <div id="orders" class="panel"><h4>Замовлення</h4><div id="oList"><div class="o" style="border:0;color:#8a98a3">поки немає</div></div></div>
+  <div id="dirt" class="panel">🚐 Бруд на бусі <span id="dPct">0%</span><div class="bar"><b id="dBar"></b></div></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+</div>
+
+<div id="touch">
+  <button id="tL" data-key="ArrowLeft">◀</button>
+  <button id="tR" data-key="ArrowRight">▶</button>
+  <button id="tB" data-key="ArrowDown">▼</button>
+  <button id="tG" data-key="ArrowUp">▲</button>
+  <button id="tH" data-act="horn">📢</button>
+</div>
+
+<div id="start">
+  <div class="card">
+    <div class="top"><h1>МОБІЛЬНА ОПТИКА</h1><div class="sub">ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ</div></div>
+    <div class="body">
+      <p style="margin:0 0 6px;font-weight:700">Ти — водій і оптометрист бусика. Їзди містом і селами, запрошуй людей на <span class="yel">безкоштовну перевірку зору</span>, підбирай лінзи та оправи, а готові окуляри — доставляй у руки!</p>
+      <div class="steps"><span>1 · Приїдемо до вас</span><span>2 · Перевіримо зір</span><span>3 · Підберемо окуляри</span><span>4 · Виготовимо за 1 день</span><span>5 · Доставимо в руки</span></div>
+      <div class="keys">
+        <div><b>W A S D</b> / <b>стрілки</b> — керування, <b>Пробіл</b> — гальмо</div>
+        <div><b>E</b> — запросити клієнта / помити бус, <b>H</b> — гучномовець 📢</div>
+        <div><b>C</b> — камера, <b>M</b> — звук. На телефоні — кнопки на екрані.</div>
+        <div style="margin-top:6px">👀 Люди з бульбашкою <b style="background:#5cb3e6;color:#fff;border-color:#2f8fcf">?</b> хочуть перевірити зір. Калюжі на сільських дорогах бруднять бус — брудному бусу менше довіряють, тож заїжджай на автомийку.</div>
+      </div>
+      <button class="primary" id="btnStart">Почати робочий день 🚐</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal"></div>
+<div id="summary"></div>
+
+<script>/*BUNDLE*/</script>
+</body>
+</html>
