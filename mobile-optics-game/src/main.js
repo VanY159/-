@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import MODELS_GLB from './assets/models.glb';
-import { Peer } from 'peerjs';
 // публічна збірка (посилання на claude.ai): без реальних контактів, кооператив через кімнату сторінки
 const PUB = __PUBLIC__;   // задається в build.mjs
 // ---------------------------------------------------------------- тексти бренду (публічна збірка — без реальних контактів)
@@ -1218,7 +1217,7 @@ function updateCamera(dt, t) {
 // Хост веде «світ» (пішоходи, авто, час, гроші, замовлення), кожен гравець сам керує своїм бусом.
 const NET = { role: 'solo', open: false, peer: null, conn: null, code: '', remote: null, V2: null, markers: {}, tv: 0, tw: 0, ts: 0, snapPeds: null, snapCars: null };
 const r2 = v => Math.round(v * 100) / 100;
-function netSend(m) { if (!NET.open) return; if (ROOM.r) { roomSend(m); return; } if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
+function netSend(m) { if (!NET.open) return; if (ROOM.r) { roomSend(m); return; } wsSend(m); }
 const r1 = v => Math.round(v * 10) / 10;
 function netToast(text, snd) { netSend({ t: 'toast', text, snd }); }
 function netStatus(t, err) { const el = $('netStatus'); el.innerHTML = t; el.style.color = err ? '#c0392b' : '#1f6f9f'; }
@@ -1249,39 +1248,62 @@ function applyState(st) {
   for (const id in NET.markers) if (!keep[id]) { scene.remove(NET.markers[id]); delete NET.markers[id]; }
 }
 function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let k = 0; k < 5; k++) c += A[Math.floor(Math.random() * A.length)]; return c; }
+// поза claude.ai гравці з'єднуються через ретранслятор на Cloudflare (WebSocket, порт 443):
+// пряме WebRTC-з'єднання між двома телефонами в мобільних мережах часто не встановлюється.
+const RELAY = 'wss://vyizna-optyka.pages.dev/room/';
+const WS = { s: null, retry: 0, timer: 0 };
+function wsSend(m) {
+  const s = WS.s; if (!s || s.readyState !== 1) return;
+  if ((m.t === 'van' || m.t === 'world') && s.bufferedAmount > 65536) return;   // повільна мережа — пропускаємо кадр
+  try { s.send(JSON.stringify(m)); } catch (e) { }
+}
+function wsConnect() {
+  clearTimeout(WS.timer);
+  let s; try { s = new WebSocket(RELAY + NET.code + '?role=' + NET.role); } catch (e) { wsDropped(); return; }
+  WS.s = s;
+  s.onopen = () => {
+    WS.retry = 0;
+    if (NET.role === 'host') { if (S.mode === 'title') startGame(); if (!WS.shown) { WS.shown = true; toast(`👥 Код гри: ${NET.code} — надішли його другу`); } coopTag(); }
+  };
+  s.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (!m || typeof m.t !== 'string') return;
+    if (m.t === '_join') {
+      if (NET.role === 'host') { const fresh = !NET.open; NET.open = true; wsSend({ t: 'welcome', st: stateSnap() }); if (fresh) { sfx.good(); toast('👥 Напарник приєднався до зміни!'); } coopTag(); }
+      else { NET.open = true; coopTag(); }
+      return;
+    }
+    if (m.t === '_left') { if (NET.role === 'host') partnerLeft(); else if (NET.open) { NET.open = false; NET.wait = true; toast('📡 Напарник зник зі зв’язку — чекаємо…', 'neterr', 20); setTimeout(() => { if (NET.wait) hostLost(); }, 60000); } return; }
+    if (m.t === 'nohost') { WS.nohost = true; return; }
+    if (m.t === 'welcome' && NET.role === 'guest') { NET.open = true; NET.wait = false; if (S.mode !== 'title') { applyState(m.st); coopTag(); return; } }
+    onNet(m);
+  };
+  s.onclose = () => { if (WS.s === s) wsDropped(); };
+}
+function wsDropped() {
+  WS.s = null;
+  if (NET.role === 'solo' || NET.lost) return;
+  if (S.mode === 'title') {
+    netStatus(WS.nohost ? 'Гру з таким кодом не знайдено 🤷 Перевір код — або друг ще не створив гру.' : 'Не вдалося підключитися до сервера. Перевір інтернет і спробуй ще раз.', true);
+    NET.role = 'solo'; NET.open = false; WS.nohost = false; return;
+  }
+  if (WS.nohost) { hostLost(); return; }   // гість: хост закрив гру
+  // зв'язок обірвався посеред гри (телефон «заснув», зміна мережі) — перепідключаємось
+  if (++WS.retry > 40) { NET.role === 'host' ? partnerLeft() : hostLost(); return; }
+  WS.timer = setTimeout(wsConnect, Math.min(5000, 600 * WS.retry));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.role !== 'solo' && !inClaude() && !WS.s && !NET.lost) { WS.retry = 0; wsConnect(); } });
 function hostGame() {
   if (inClaude()) { roomHost(); return; }
   NET.role = 'host'; NET.code = newCode(); netStatus('Підключаємось до сервера…');
-  const peer = new Peer('mobopt-' + NET.code); NET.peer = peer;
-  peer.on('open', () => { if (S.mode === 'title') startGame(); toast(`👥 Код гри: ${NET.code} — надішли його другу`); coopTag(); });
-  peer.on('connection', c => {
-    if (NET.conn && NET.conn.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; }
-    NET.conn = c;
-    c.on('open', () => { NET.open = true; c.send({ t: 'welcome', st: stateSnap() }); sfx.good(); toast('👥 Напарник приєднався до зміни!'); coopTag(); });
-    c.on('data', onNet);
-    c.on('close', partnerLeft); c.on('error', partnerLeft);
-  });
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { } });
-  peer.on('error', e => {
-    if (e.type === 'unavailable-id') { peer.destroy(); hostGame(); return; }
-    if (S.mode === 'title') netStatus('Не вдалося підключитись до сервера кооперативу (' + e.type + '). Перевір інтернет.', true);
-    else toast('⚠️ Мережа: ' + e.type, 'neterr', 10);
-  });
+  wsConnect();
 }
 function joinGame(code) {
   code = code.trim().toUpperCase(); if (code.length < 4) { netStatus('Введи код, який показав друг', true); return; }
   NET.role = 'guest'; NET.code = code; netStatus('З’єднуємось…');
   if (inClaude()) { roomJoin(); return; }
-  const peer = new Peer(); NET.peer = peer;
-  peer.on('open', () => {
-    const c = peer.connect('mobopt-' + code, { reliable: true }); NET.conn = c; c.on('open', () => { NET.open = true; });
-    c.on('data', onNet); c.on('close', hostLost); c.on('error', hostLost);
-    setTimeout(() => { if (S.mode === 'title') { netStatus('Не вдалося з’єднатися. Перевір код і спробуй ще раз.', true); NET.role = 'solo'; } }, 15000);
-  });
-  peer.on('error', e => {
-    netStatus(e.type === 'peer-unavailable' ? 'Гру з таким кодом не знайдено 🤷' : 'Помилка мережі: ' + e.type, true);
-    if (S.mode === 'title') NET.role = 'solo';
-  });
+  wsConnect();
+  setTimeout(() => { if (S.mode === 'title' && NET.role === 'guest' && WS.s) { netStatus('Хост не відповідає. Спробуй ще раз.', true); const s = WS.s; WS.s = null; NET.role = 'solo'; try { s.close(); } catch (e) { } } }, 15000);
 }
 function partnerLeft() {
   if (!NET.conn && !NET.open) return;
