@@ -1264,6 +1264,7 @@ function updateHUD() {
   const L = [];
   if (S.task) L.push(`<div class="o task"><span>${S.task.ic} ${S.task.n}/${S.task.need}</span><span>до ${S.task.dl}:00</span></div>`);
   if (S.team && NET.role !== 'solo') L.push(`<div class="o team"><span>🤝 разом</span><span>${S.team.done ? '✅' : S.team.n + '/' + S.team.need}</span></div>`);
+  if (WP.me) L.push(`<div class="o wp"><span>📍 точка</span><span>${Math.round(Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z))} м</span></div>`);
   if (S.race) L.push(`<div class="o race"><span>${S.race.k === 'point' ? '🏁 перегони' : '👁 змагання'}</span><span>${Math.max(0, Math.ceil(S.race.until - S.time))}с</span></div>`);
   for (const o of mineO.slice(0, 4)) L.push(o.state === 'making'
     ? `<div class="o"><span>🛠 ${esc(o.name)}</span><span>${Math.max(0, Math.ceil(o.readyAt - S.time))}с</span></div>`
@@ -2140,44 +2141,78 @@ function drawMap(g, size, cx, cz, span, big) {
   for (const p of peds) if (p.flagged) { g.fillStyle = p.cust && p.cust.type && p.cust.type !== 'normal' ? '#d0679c' : '#2f8fcf'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X(p.g.position.x), Z(p.g.position.z), pr, 0, 7); g.fill(); g.stroke(); }
   for (const o of S.orders) if (o.state === 'ready') { g.fillStyle = ownerOk(o, NET.me) ? '#f0b400' : PCOL[((o.on || 1) - 1) % 8] + '99'; g.strokeStyle = '#000'; g.lineWidth = 2; g.fillRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); g.strokeRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); }
   // точки 📍 (свої й друзів); своя за краєм мінімапи — на краю
-  const pin = (x, z, col, name) => {
-    let px = X(x), pz = Z(z); const edge = !big && (px < 14 || pz < 24 || px > size - 14 || pz > size - 8);
-    px = Math.max(14, Math.min(size - 14, px)); pz = Math.max(24, Math.min(size - 8, pz));
-    g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, big ? 11 : 9, 0, 7); g.fill(); g.stroke();
-    g.font = `${big ? 30 : 24}px sans-serif`; g.textBaseline = 'alphabetic'; g.fillText('📍', px, pz - 2); g.textBaseline = 'middle';
-    if (big && name) mapLabel(g, name, px, pz + 22, 14, '#1f2b36');
-    if (edge) { g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, 14, 0, 7); g.stroke(); }
+  // точка — велика булавка з пульсом; на мінімапі за краєм — стрілка на краю з відстанню
+  const pin = (x, z, col, name, mark) => {
+    const px = X(x), pz = Z(z), m = big ? 0 : 26, out = px < m || pz < m || px > size - m || pz > size - m;
+    if (!big && out) {
+      const c = size / 2, dx = px - c, dz = pz - c, f = (c - 22) / Math.max(Math.abs(dx), Math.abs(dz)), ex = c + dx * f, ez = c + dz * f, a = Math.atan2(dz, dx);
+      g.save(); g.translate(ex, ez); g.rotate(a); g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 4;
+      g.beginPath(); g.moveTo(18, 0); g.lineTo(-12, -14); g.lineTo(-6, 0); g.lineTo(-12, 14); g.closePath(); g.stroke(); g.fill(); g.restore();
+      const d = Math.round(Math.hypot(x - van.pos.x, z - van.pos.z));
+      mapLabel(g, d + ' м', Math.max(40, Math.min(size - 40, ex - Math.cos(a) * 34)), Math.max(16, Math.min(size - 16, ez - Math.sin(a) * 30)), 17, col);
+      return;
+    }
+    drawPin(g, px, pz, big ? 22 : 19, col, mark);
+    if (big && name) mapLabel(g, name, px, pz + 18, 16, '#1f2b36');
   };
-  for (const r of rems()) if (r.wp) pin(r.wp[0], r.wp[1], r.col, r.name);
-  if (WP.me) pin(WP.me.x, WP.me.z, '#a066d3', big ? 'Твоя точка' : '');
+  for (const r of rems()) if (r.wp) pin(r.wp[0], r.wp[1], r.col, r.name, (r.name || '?')[0].toUpperCase());
+  if (WP.me) pin(WP.me.x, WP.me.z, '#a020f0', big ? 'Твоя точка' : '', '★');
   const arrowAt = (x, z, h, col, line) => { g.save(); g.translate(X(x), Z(z)); g.rotate(-h + Math.PI); g.fillStyle = col; g.strokeStyle = line; g.lineWidth = 2.5; const a = big ? 1.4 : 1.2; g.beginPath(); g.moveTo(0, -11 * a); g.lineTo(8 * a, 9 * a); g.lineTo(-8 * a, 9 * a); g.closePath(); g.fill(); g.stroke(); g.restore(); };
   for (const r of remVis()) arrowAt(r.V.grp.position.x, r.V.grp.position.z, r.V.grp.rotation.y, r.col, '#1f2b36');
   arrowAt(van.pos.x, van.pos.z, van.h, VCOL[MYCOL][0], '#fff');
 }
 // ---------------------------------------------------------------- точка на мапі 📍 (торкнись великої мапи)
 const WP = { me: null, g: null, rem: {} };
-function wpMarker(col) {
+function drawPin(g, x, y, r, col, mark) {
+  const t = performance.now() / 1000, k = (t * 0.9) % 1;
+  g.save();
+  // пульс навколо вістря
+  g.strokeStyle = col; g.globalAlpha = 1 - k; g.lineWidth = 4; g.beginPath(); g.ellipse(x, y, r * (0.4 + k * 1.6), r * (0.2 + k * 0.8), 0, 0, 7); g.stroke(); g.globalAlpha = 1;
+  const cy = y - r * 1.75;
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 8; g.shadowOffsetY = 3;
+  g.beginPath(); g.moveTo(x, y);
+  g.bezierCurveTo(x - r * 0.25, y - r * 0.5, x - r, cy + r * 0.55, x - r, cy);
+  g.arc(x, cy, r, Math.PI, 0);
+  g.bezierCurveTo(x + r, cy + r * 0.55, x + r * 0.25, y - r * 0.5, x, y);
+  g.closePath(); g.fillStyle = col; g.fill(); g.shadowColor = 'transparent';
+  g.lineWidth = Math.max(3, r * 0.18); g.strokeStyle = '#fff'; g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, cy, r * 0.58, 0, 7); g.fill();
+  g.fillStyle = col; g.font = `900 ${Math.round(r * 0.85)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(mark || '★', x, cy + 1);
+  g.restore(); g.textAlign = 'center'; g.textBaseline = 'middle';
+}
+const PIN_TEX = {};
+function pinTex(col, mark) {
+  const key = col + mark; if (PIN_TEX[key]) return PIN_TEX[key];
+  const [c, g] = cv(256, 256); drawPin(g, 128, 236, 70, col, mark);
+  return (PIN_TEX[key] = tex(c));
+}
+function wpMarker(col, mark = '★') {
   const g = new THREE.Group();
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 50, 16, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide }));
-  beam.position.y = 25; g.add(beam);
-  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.1, 32), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; g.add(ring);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: emoTex('📍'), depthTest: false })); sp.scale.set(2.4, 2.4, 1); sp.position.y = 5; g.add(sp);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 70, 16, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  beam.position.y = 35; g.add(beam);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.4, 40), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; g.add(ring);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: pinTex(col, mark), depthTest: false, transparent: true })); sp.scale.set(5, 5, 1); sp.center.set(0.5, 0.08); sp.position.y = 4; sp.renderOrder = 6; g.add(sp);
+  const wave = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.3, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, side: THREE.DoubleSide, depthWrite: false })); wave.rotation.x = -Math.PI / 2; wave.position.y = 0.1; g.add(wave);
   scene.add(g); return g;
 }
 function setWP(p) {
   if (WP.g) { scene.remove(WP.g); WP.g = null; }
   WP.me = p;
-  if (p) { WP.g = wpMarker('#a066d3'); WP.g.position.set(p.x, 0, p.z); sfx.click(); toast('📍 Точку поставлено — стрілка над бусом веде туди'); }
+  if (p) { WP.g = wpMarker('#a020f0', '★'); WP.g.position.set(p.x, 0, p.z); sfx.click(); toast('📍 Точку поставлено — стрілка над бусом веде туди'); }
   $('bmClear').style.display = p ? 'inline-block' : 'none';
   drawMinimap();
 }
 function updateWaypoints(t) {
-  for (const g of [WP.g, ...Object.values(WP.rem)]) if (g) { g.children[2].position.y = 5 + Math.sin(t * 3) * 0.3; g.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.08); }
+  for (const g of [WP.g, ...Object.values(WP.rem)]) if (g) {
+    g.children[2].position.y = 4 + Math.abs(Math.sin(t * 3)) * 1.2;
+    const k = (t * 0.7) % 1; g.children[3].scale.setScalar(1 + k * 3.5); g.children[3].material.opacity = 1 - k;
+    const d = Math.hypot(camera.position.x - g.position.x, camera.position.z - g.position.z), s = Math.max(5, d * 0.07); g.children[2].scale.set(s, s, 1);
+  }
   if (WP.me && S.mode === 'drive' && Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z) < 9) { setWP(null); sfx.good(); toast('📍 Ти на місці!'); }
   const live = {};
   for (const r of rems()) if (r.wp) {
     live[r.id] = 1; let g = WP.rem[r.id];
-    if (!g || g.userData.col !== r.col) { if (g) scene.remove(g); g = WP.rem[r.id] = wpMarker(r.col); g.userData.col = r.col; }
+    if (!g || g.userData.col !== r.col) { if (g) scene.remove(g); g = WP.rem[r.id] = wpMarker(r.col, (r.name || '?')[0].toUpperCase()); g.userData.col = r.col; }
     g.position.set(r.wp[0], 0, r.wp[1]);
   }
   for (const id in WP.rem) if (!live[id]) { scene.remove(WP.rem[id]); delete WP.rem[id]; }
@@ -2496,7 +2531,7 @@ function updateOrders(t) {
 function updateArrow(t) {
   let target = null, best = 1e9;
   if (van.fuel < 0.15 && gasZone) { target = [gasZone.cx, gasZone.cz, '#e0453a']; best = Math.hypot(van.pos.x - gasZone.cx, van.pos.z - gasZone.cz); }
-  if (!target && WP.me) { target = [WP.me.x, WP.me.z, '#a066d3']; best = Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z); }
+  if (!target && WP.me) { target = [WP.me.x, WP.me.z, '#a020f0']; best = Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z); }
   if (!target) for (const o of S.orders) if (o.state === 'ready' && ownerOk(o, NET.me)) { const d = Math.hypot(van.pos.x - o.x, van.pos.z - o.z); if (d < best) { best = d; target = [o.x, o.z, '#f5d33a']; } }
   if (!target) for (const p of peds) if (p.flagged && p.state === 'walk') { const d = p.g.position.distanceTo(van.pos); if (d < best) { best = d; target = [p.g.position.x, p.g.position.z, '#5cb3e6']; } }
   if (!target && van.dirt > 0.6 && washZone) { target = [washZone.cx, washZone.cz, '#7fa6c4']; best = Math.hypot(van.pos.x - washZone.cx, van.pos.z - washZone.cz); }
