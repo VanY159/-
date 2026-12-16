@@ -33,6 +33,15 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 @keyframes pulse{50%{transform:translateX(-50%) scale(1.06)}}
 #speedo{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 16px;text-align:center;min-width:92px}
 #speedo b{display:block;font-size:30px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}#speedo span{font-size:11px;font-weight:700;color:#5b6b78}
+.coop{margin-top:14px;background:#e8f4fb;border-radius:16px;padding:12px}
+.coop-h{font-weight:900;font-size:14px;margin-bottom:8px;color:#1f6f9f}
+button.sec{display:block;width:100%;border:none;border-radius:12px;padding:11px;font-size:15px;font-weight:800;background:#5cb3e6;color:#fff;cursor:pointer;box-shadow:0 3px 0 #2f8fcf}
+button.sec:active{transform:translateY(2px);box-shadow:0 1px 0 #2f8fcf}
+.joinrow{display:flex;gap:8px;margin-top:8px}.joinrow input{flex:1;min-width:0;border:2px solid #b9dcf1;border-radius:12px;padding:10px;font-size:18px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;text-align:center;font-family:inherit}
+.joinrow button{width:auto;padding:11px 14px}
+#netStatus{font-size:13px;font-weight:700;margin-top:8px;min-height:1em}
+#coopTag{position:absolute;left:10px;top:calc(196px + env(safe-area-inset-top));padding:6px 10px;font-size:12px;font-weight:700;width:150px;display:none;line-height:1.5}
+#coopTag b{font-size:16px;letter-spacing:.12em;color:#1f6f9f}
 #toast{position:absolute;left:50%;top:calc(90px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
 #toast div{background:rgba(31,43,54,.9);color:#fff;padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;animation:tin .3s ease-out;text-align:center;max-width:86vw}
 @keyframes tin{from{opacity:0;transform:translateY(-10px)}}
@@ -104,6 +113,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   #dirt{width:120px;top:calc(132px + env(safe-area-inset-top))}
   #clock{top:calc(64px + env(safe-area-inset-top));left:auto;right:auto;transform:none;left:10px;display:none}
   .card .top h1{font-size:22px}
+  #coopTag{width:120px;top:calc(178px + env(safe-area-inset-top))}
   #speedo{left:14px;transform:none;bottom:calc(112px + env(safe-area-inset-bottom));padding:4px 12px;min-width:70px}#speedo b{font-size:22px}
   #toast{top:calc(190px + env(safe-area-inset-top))}
 }
@@ -123,6 +133,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   <canvas id="minimap" width="300" height="300"></canvas>
   <div id="orders" class="panel"><h4>Замовлення</h4><div id="oList"><div class="o" style="border:0;color:#8a98a3">поки немає</div></div></div>
   <div id="dirt" class="panel">🚐 Бруд на бусі <span id="dPct">0%</span><div class="bar"><b id="dBar"></b></div></div>
+  <div id="coopTag" class="panel"></div>
   <div id="speedo" class="panel"><b id="spd">0</b><span>км/год</span></div>
   <div id="prompt"></div>
   <div id="toast"></div>
@@ -149,7 +160,13 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
         <div><b>C</b> — камера, <b>M</b> — звук. На телефоні — кнопки на екрані.</div>
         <div style="margin-top:6px">👀 Люди з бульбашкою <b style="background:#5cb3e6;color:#fff;border-color:#2f8fcf">?</b> хочуть перевірити зір. Калюжі на сільських дорогах бруднять бус — брудному бусу менше довіряють, тож заїжджай на автомийку.</div>
       </div>
-      <button class="primary" id="btnStart">Почати робочий день 🚐</button>
+      <button class="primary" id="btnStart">Грати самому 🚐</button>
+      <div class="coop">
+        <div class="coop-h">👥 Кооператив — удвох на двох бусах</div>
+        <button class="sec" id="btnHost">Створити гру й отримати код</button>
+        <div class="joinrow"><input id="joinCode" placeholder="Код друга" maxlength="6" autocomplete="off" autocapitalize="characters"><button class="sec" id="btnJoin">Приєднатися</button></div>
+        <div id="netStatus"></div>
+      </div>
     </div>
   </div>
 </div>

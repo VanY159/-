@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import MODELS_GLB from './assets/models.glb';
+import { Peer } from 'peerjs';
 
 // ============================================================
 //  МОБІЛЬНА ОПТИКА — 3D гра
@@ -540,23 +541,24 @@ const peds = [];
 const PED_SRC = ['PedA', 'PedB'].map(n => MODELS.getObjectByName(n));
 const PANTS = ['#2a2d33', '#3b3f4a', '#4a3f35', '#23272d', '#33405a'];
 const HAIR = ['#4a3426', '#2b2018', '#8a6a45', '#bdb8ae', '#6b4a30'];
+const spick = a => a[Math.floor(srand() * a.length)];
 function makePed(i, j) {
-  const k = Math.random() < 0.5 ? 0 : 1, name = k ? 'PedB' : 'PedA';
+  const k = srand() < 0.5 ? 0 : 1, name = k ? 'PedB' : 'PedA';
   const g = PED_SRC[k].clone(true); g.position.set(0, 0, 0);
   const mats = {};
-  const col = { Coat: pick(COATS), Hat: pick(COATS), Scarf: pick(['#c98a2b', '#a23b3b', '#e7e1d6', '#3b6b4a', '#5cb3e6', '#6b4a8a']), Pants: pick(PANTS), Hair: pick(HAIR), Skin: pick(SKIN) };
+  const col = { Coat: spick(COATS), Hat: spick(COATS), Scarf: spick(['#c98a2b', '#a23b3b', '#e7e1d6', '#3b6b4a', '#5cb3e6', '#6b4a8a']), Pants: spick(PANTS), Hair: spick(HAIR), Skin: spick(SKIN) };
   g.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true;
     const n = o.material.name;
     if (col[n]) { if (!mats[n]) { mats[n] = o.material.clone(); mats[n].color.set(col[n]); } o.material = mats[n]; }
   });
-  g.scale.setScalar(rand(0.93, 1.06));
+  g.scale.setScalar(sr(0.93, 1.06));
   const legs = [g.getObjectByName(name + '_LegL'), g.getObjectByName(name + '_LegR')];
   const arms = [g.getObjectByName(name + '_ArmL'), g.getObjectByName(name + '_ArmR')];
   const bub = new THREE.Sprite(bubbleMat); bub.scale.set(1.2, 1.2, 1); bub.position.y = 2.75; bub.visible = false; g.add(bub);
   scene.add(g);
-  const p = { g, legs, arms, bub, i, j, cx: blockC(i), cz: blockC(j), s: Math.random() * 8 * WALK, dir: Math.random() < .5 ? 1 : -1, sp: rand(1.1, 1.6), state: 'walk', flagged: false, phase: Math.random() * 6, cust: null, cool: 0, dodge: 0 };
+  const p = { g, legs, arms, bub, i, j, cx: blockC(i), cz: blockC(j), s: srand() * 8 * WALK, dir: srand() < .5 ? 1 : -1, sp: sr(1.1, 1.6), state: 'walk', flagged: false, phase: srand() * 6, cust: null, cool: 0, dodge: 0 };
   peds.push(p); placePed(p, 0); return p;
 }
 function rectPos(p) {
@@ -568,7 +570,7 @@ function rectPos(p) {
 }
 function placePed(p) { const r = rectPos(p); p.g.position.set(r.x, 0, r.z); p.g.rotation.y = Math.atan2(r.dx, r.dz); }
 for (let k = 0; k < 64; k++) {
-  let i, j; do { i = Math.floor(Math.random() * N); j = Math.floor(Math.random() * N); } while (isVillage(i, j) && Math.random() < .5);
+  let i, j; do { i = Math.floor(srand() * N); j = Math.floor(srand() * N); } while (isVillage(i, j) && srand() < .5);
   makePed(i, j);
 }
 function newCustomer() {
@@ -728,8 +730,14 @@ function horn() {
   S.hornCool = S.time + 4; sfx.horn();
   toast('📢 «Безкоштовна перевірка зору! Підходьте до буса!»');
   let n = 0;
-  for (const p of peds) if (p.state === 'walk' && !p.flagged && p.cool < S.time && p.g.position.distanceTo(van.pos) < 22 && Math.random() < 0.5) { flag(p, true); n++; }
+  if (NET.role === 'guest') { netSend({ t: 'horn', x: van.pos.x, z: van.pos.z }); return; }
+  n = hornAt(van.pos.x, van.pos.z);
   if (n) setTimeout(() => toast(`👀 Зацікавилось людей: ${n}`), 500);
+}
+function hornAt(x, z) {
+  let n = 0;
+  for (const p of peds) if (p.state === 'walk' && !p.flagged && p.cool < S.time && Math.hypot(p.g.position.x - x, p.g.position.z - z) < 22 && Math.random() < 0.5) { flag(p, true); n++; }
+  return n;
 }
 
 // ---------------------------------------------------------------- interactions
@@ -747,14 +755,19 @@ function action() {
   if (near.type === 'wash') {
     if (van.dirt < 0.05) { toast('Бус і так блищить ✨'); return; }
     if (S.money < 50) { toast('Мийка коштує 50 ₴ — спершу заробіть 🙂'); return; }
-    S.money -= 50; S.mode = 'wash'; S.washT = 2.2; sfx.wash(); toast('🚿 Миємо бус...'); return;
+    S.money -= 50; if (NET.role === 'guest') netSend({ t: 'spend', v: 50 });
+    S.mode = 'wash'; S.washT = 2.2; sfx.wash(); toast('🚿 Миємо бус...'); return;
   }
-  const p = near.p;
+  const p = near.p, pid = peds.indexOf(p);
   if (van.dirt > 0.6 && Math.random() < 0.65) {
-    sfx.bad(); toast(`${p.cust.name}: «Фу, який брудний бус... Може іншим разом»`); flag(p, false); p.cool = S.time + 30; return;
+    sfx.bad(); toast(`${p.cust.name}: «Фу, який брудний бус... Може іншим разом»`);
+    if (NET.role === 'guest') netSend({ t: 'refuse', pid }); else { flag(p, false); p.cool = S.time + 30; }
+    return;
   }
   sfx.click();
-  p.state = 'toVan'; p.inviteT = 0; S.invite = p; van.locked = true; van.speed = 0;
+  van.locked = true; van.speed = 0;
+  if (NET.role === 'guest') { S.invite = { pid }; S.inviteT = S.time; netSend({ t: 'invite', pid }); toast(`Кличемо ${p.cust.name}... 🚶`); return; }
+  p.state = 'toVan'; p.target = 'local'; p.inviteT = 0; S.invite = p;
   toast(`${p.cust.name} іде до буса 🚶`);
 }
 
@@ -784,6 +797,7 @@ function drawChart(c) {
 }
 function openCheck(p) {
   S.mode = 'modal'; const c = p.cust; let lens = 0, lastErr = Math.abs(c.d);
+  const out = { pid: peds.indexOf(p), reviews: [], sale: null, referral: false };
   modal.style.display = 'flex';
   modal.innerHTML = `<div class="card">
     <div class="van-in"><span class="tag">Крок 1 · Перевіримо зір — безкоштовно</span><h2>${c.name}, ${c.age} р.</h2><p class="quote">«${c.complaint}»</p></div>
@@ -812,22 +826,20 @@ function openCheck(p) {
   $('lm').onclick = () => { if (lens > -6) { lens -= 0.5; upd(true); } };
   $('lp').onclick = () => { if (lens < 6) { lens += 0.5; upd(true); } };
   $('ok').onclick = () => {
-    const err = Math.abs(c.d - lens); S.checks++;
+    const err = Math.abs(c.d - lens);
     if (c.d === 0 && err === 0) {
-      S.reviews.push(5); sfx.good();
-      return finishCard(p, '👁️ 100%', `Зір у ${c.name} — відмінний! Окуляри не потрібні.`, '«Дякую! Розкажу сусідам про вас!» — кілька людей поруч теж захотіли перевіритись.', () => {
-        let n = 0; for (const q of peds) if (n < 2 && q.state === 'walk' && !q.flagged && q.g.position.distanceTo(van.pos) < 45) { flag(q, true); n++; }
-      });
+      out.reviews.push(5); out.referral = true; sfx.good();
+      return finishCard(out, '👁️ 100%', `Зір у ${c.name} — відмінний! Окуляри не потрібні.`, '«Дякую! Розкажу сусідам про вас!» — кілька людей поруч теж захотіли перевіритись.');
     }
     if (err >= 1.5) {
-      S.reviews.push(2); sfx.bad();
-      return finishCard(p, '😕', 'Лінзу підібрано неточно.', `«Я все ще погано бачу... Мабуть, не буду замовляти.» — ${c.name} пішла без окулярів. Наступного разу підбирай уважніше: стеж за кількістю прочитаних рядків.`);
+      out.reviews.push(2); sfx.bad();
+      return finishCard(out, '😕', 'Лінзу підібрано неточно.', `«Я все ще погано бачу... Мабуть, не буду замовляти.» — ${c.name} пішла без окулярів. Наступного разу підбирай уважніше: стеж за кількістю прочитаних рядків.`);
     }
-    openFrames(p, lens, err);
+    openFrames(p, lens, err, out);
   };
   upd(false);
 }
-function openFrames(p, lens, err) {
+function openFrames(p, lens, err, out) {
   const c = p.cust;
   const lensPrice = 350 + Math.round(Math.abs(lens) * 100);
   const prices = FRAMES.map(f => Math.round(f.price * rand(.9, 1.15) / 10) * 10);
@@ -848,27 +860,42 @@ function openFrames(p, lens, err) {
     const match = k === prefIdx;
     const tip = match ? 150 : 0;
     let score = err === 0 ? 5 : 4; if (!match) score -= 1;
-    S.reviews.push(Math.max(1, score)); S.sold++;
-    const o = { id: ++S.orderId, name: c.name, total: total + tip, readyAt: S.time + MAKE_TIME, state: 'making', i: p.i, j: p.j, marker: null };
-    S.orders.push(o); sfx.coin();
-    finishCard(p, '👓', `Замовлення #${o.id} оформлено!`,
+    out.reviews.push(Math.max(1, score));
+    out.sale = { name: c.name, total: total + tip, i: p.i, j: p.j }; sfx.coin();
+    finishCard(out, '👓', `Замовлення для ${c.name} оформлено!`,
       `${match ? '«Саме те, що я хотіла! Ось вам ще 150 ₴ на каву» ☕' : '«Ну... хай буде ця.»'}<br><br><span class="yel">Виготовимо за 1 день</span> — коли окуляри будуть готові, на мапі з’явиться 📦. <b>Доставимо в руки</b> — оплата ${total + tip} ₴ при отриманні.`);
   });
-  $('no').onclick = () => { S.reviews.push(3); finishCard(p, '🙂', 'Перевірку зроблено', '«Дякую за безкоштовну перевірку, подумаю над окулярами.»'); };
+  $('no').onclick = () => { out.reviews.push(3); finishCard(out, '🙂', 'Перевірку зроблено', '«Дякую за безкоштовну перевірку, подумаю над окулярами.»'); };
 }
-function finishCard(p, icon, title, text, after) {
+function finishCard(out, icon, title, text) {
   modal.innerHTML = `<div class="card"><div class="body"><div class="big">${icon}</div><h2 style="text-align:center;margin:0 0 8px">${title}</h2><p style="font-weight:600;line-height:1.5">${text}</p><button class="primary" id="fin">Далі в дорогу 🚐</button></div></div>`;
   $('fin').onclick = () => {
-    modal.style.display = 'none'; S.mode = 'drive';
-    flag(p, false); p.cool = S.time + 40; p.state = 'leave'; p.g.visible = true;
-    const r = rightV(); p.g.position.copy(van.pos).addScaledVector(r, 2).addScaledVector(fwd(), 0.3);
-    van.locked = false; S.invite = null; after && after(); updateHUD();
+    modal.style.display = 'none'; if (S.mode === 'modal') S.mode = 'drive';
+    van.locked = false; S.invite = null;
+    if (NET.role === 'guest') netSend({ t: 'result', o: out }); else applyOutcome(out, { x: van.pos.x, z: van.pos.z, h: van.h }, false);
+    updateHUD();
   };
+}
+// результат перевірки застосовує хост (або гра в соло)
+function applyOutcome(o, vs, remote) {
+  const p = peds[o.pid]; if (!p) return;
+  S.checks++; o.reviews.forEach(r => S.reviews.push(r));
+  if (o.sale) {
+    S.sold++;
+    S.orders.push({ id: ++S.orderId, ...o.sale, readyAt: S.time + MAKE_TIME, state: 'making', marker: null });
+    if (remote) toast(`👓 Напарник продав окуляри: ${o.sale.name}`);
+  } else if (remote) toast(`👁 Напарник перевірив зір: ${p.cust ? p.cust.name : 'клієнт'}`);
+  flag(p, false); p.cool = S.time + 40; p.state = 'leave'; p.inviteT = 0; p.g.visible = true;
+  const h = vs.h || 0;
+  p.g.position.set(vs.x - Math.cos(h) * 2 + Math.sin(h) * 0.3, 0, vs.z + Math.sin(h) * 2 + Math.cos(h) * 0.3);
+  if (o.referral) { let n = 0; for (const q of peds) if (n < 2 && q.state === 'walk' && !q.flagged && Math.hypot(q.g.position.x - vs.x, q.g.position.z - vs.z) < 45) { flag(q, true); n++; } }
 }
 
 // ---------------------------------------------------------------- summary / start
 function endDay() {
-  S.mode = 'summary';
+  if (S.mode === 'summary') return;
+  if (NET.role === 'host') netSend({ t: 'end', st: stateSnap() });
+  S.mode = 'summary'; modal.style.display = 'none'; van.locked = false; S.invite = null;
   const st = rating();
   const done = S.delivered >= DAY_GOAL;
   $('summary').style.display = 'flex';
@@ -877,17 +904,32 @@ function endDay() {
    <p style="text-align:center;font-weight:700;margin:0">${done ? 'План виконано! Люди по всьому району тепер бачать чіткіше.' : `До плану не вистачило ${DAY_GOAL - S.delivered} доставок. Завтра вийде!`}</p>
    <div class="sumgrid"><div><b>${S.money.toLocaleString('uk-UA')} ₴</b>заробіток</div><div><b class="stars">${S.reviews.length ? '★'.repeat(Math.round(st)) + '☆'.repeat(5 - Math.round(st)) : '—'}</b>рейтинг ${S.reviews.length ? st.toFixed(1) : ''}</div>
    <div><b>${S.checks}</b>перевірок зору</div><div><b>${S.sold} / ${S.delivered}</b>продано / доставлено</div></div>
-   <button class="primary" id="again">Новий робочий день ☀️</button></div></div>`;
-  $('again').onclick = () => location.reload();
+   ${NET.role === 'guest' ? '<p style="text-align:center;font-weight:700;color:#5b6b78">Чекаємо, поки напарник почне новий день…</p>' : '<button class="primary" id="again">Новий робочий день ☀️</button>'}</div></div>`;
+  if ($('again')) $('again').onclick = () => { newDay(); netSend({ t: 'newday' }); };
 }
-$('btnStart').onclick = () => {
+function newDay() {
+  for (const o of S.orders) if (o.marker) scene.remove(o.marker);
+  for (const m of Object.values(NET.markers)) scene.remove(m);
+  NET.markers = {};
+  Object.assign(S, { time: 0, money: 0, checks: 0, sold: 0, delivered: 0, reviews: [], orders: [], mode: 'drive', invite: null });
+  $('summary').style.display = 'none'; van.locked = false;
+  if (NET.role !== 'guest') { for (const p of peds) { if (p.state !== 'walk') { p.state = 'leave'; p.g.visible = true; } flag(p, false); } seedCustomers(); }
+  modal.style.display = 'none';
+  toast('☀️ Новий робочий день! 09:00'); updateHUD();
+}
+function seedCustomers() {
+  let n = 0; for (const p of peds) if (n < 6 && !isVillage(p.i, p.j) && p.g.position.distanceTo(van.pos) > 20) { flag(p, true); n++; }
+  for (const p of peds) if (n < 9 && isVillage(p.i, p.j)) { flag(p, true); n++; }
+}
+function startGame() {
   initAudio(); $('start').style.display = 'none'; $('hud').style.display = 'block';
   if (isTouch) $('touch').style.display = 'block';
   S.mode = 'drive'; van.locked = false;
-  let n = 0; for (const p of peds) if (n < 6 && !isVillage(p.i, p.j) && p.g.position.distanceTo(van.pos) > 20) { flag(p, true); n++; }
-  for (const p of peds) if (n < 9 && isVillage(p.i, p.j)) { flag(p, true); n++; }
-  toast('Доброго ранку! Знайдіть людей з бульбашкою 👓? і запросіть на перевірку'); updateHUD();
-};
+  if (NET.role === 'guest') { van.pos.x -= 14; camPos.set(van.pos.x - 12, 6, van.pos.z); }
+  else seedCustomers();
+  toast('Доброго ранку! Знайдіть людей з бульбашкою 👓? і запросіть на перевірку'); updateHUD(); coopTag();
+}
+$('btnStart').onclick = () => { if (S.mode === 'title') startGame(); };
 
 // ---------------------------------------------------------------- minimap
 const mm = $('minimap'), mg = mm.getContext('2d');
@@ -901,6 +943,11 @@ function drawMinimap() {
   mg.fillStyle = '#5cb3e6'; mg.beginPath(); mg.arc(mp(blockC(3)), mp(blockC(3) - 6), 7, 0, 7); mg.fill();
   for (const p of peds) if (p.flagged) { mg.fillStyle = '#2f8fcf'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc(mp(p.g.position.x), mp(p.g.position.z), 5, 0, 7); mg.fill(); mg.stroke(); }
   for (const o of S.orders) if (o.state === 'ready') { mg.fillStyle = '#f0b400'; mg.strokeStyle = '#000'; mg.lineWidth = 2; mg.fillRect(mp(o.x) - 6, mp(o.z) - 6, 12, 12); mg.strokeRect(mp(o.x) - 6, mp(o.z) - 6, 12, 12); }
+  if (NET.V2 && NET.V2.grp.visible) {
+    mg.save(); mg.translate(mp(NET.V2.grp.position.x), mp(NET.V2.grp.position.z)); mg.rotate(-NET.V2.grp.rotation.y + Math.PI);
+    mg.fillStyle = '#f5d33a'; mg.strokeStyle = '#1f2b36'; mg.lineWidth = 2;
+    mg.beginPath(); mg.moveTo(0, -10); mg.lineTo(7, 8); mg.lineTo(-7, 8); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
+  }
   mg.save(); mg.translate(mp(van.pos.x), mp(van.pos.z)); mg.rotate(-van.h + Math.PI);
   mg.fillStyle = '#e0453a'; mg.strokeStyle = '#fff'; mg.lineWidth = 2;
   mg.beginPath(); mg.moveTo(0, -10); mg.lineTo(7, 8); mg.lineTo(-7, 8); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
@@ -987,7 +1034,9 @@ function updateVan(dt) {
       if (d < rad) hit(d > 1e-4 ? dx / d : 0, d > 1e-4 ? dz / d : 1, rad - d + 0.01);
     }
   }
-  for (const c of traffic) {
+  const obst = traffic.map(c => c.g.position);
+  if (NET.V2 && NET.V2.grp.visible) obst.push(NET.V2.grp.position);
+  for (const c of obst.map(position => ({ g: { position } }))) {
     const d = Math.hypot(van.pos.x - c.g.position.x, van.pos.z - c.g.position.z);
     if (d < 3.2) { if (Math.hypot(van.vx, van.vz) > 4) toast('💥 Дотримуйтесь дистанції!', 'carbump', 3); hit((van.pos.x - c.g.position.x) / d, (van.pos.z - c.g.position.z) / d, 3.2 - d); }
   }
@@ -1030,12 +1079,16 @@ function updatePeds(dt, t) {
       }
     } else if (p.state === 'toVan' || p.state === 'leave') {
       let target;
-      if (p.state === 'toVan') target = tmp.copy(van.pos).addScaledVector(rightV(), 1.9).addScaledVector(fwd(), 0.3);
+      if (p.state === 'toVan' && p.target === 'remote') {
+        const R = NET.remote;
+        if (!R) { p.state = 'leave'; flag(p, false); continue; }
+        target = tmp.set(R.x - Math.cos(R.h) * 1.9 + Math.sin(R.h) * 0.3, 0, R.z + Math.sin(R.h) * 1.9 + Math.cos(R.h) * 0.3);
+      } else if (p.state === 'toVan') target = tmp.copy(van.pos).addScaledVector(rightV(), 1.9).addScaledVector(fwd(), 0.3);
       else { const r = rectPos(p); target = tmp.set(r.x, 0, r.z); }
       const dx = target.x - p.g.position.x, dz = target.z - p.g.position.z, d = Math.hypot(dx, dz);
       p.inviteT = (p.inviteT || 0) + dt;
       if (d < 0.4 || (p.state === 'toVan' && p.inviteT > 12)) {
-        if (p.state === 'toVan') { p.g.visible = false; p.state = 'inVan'; openCheck(p); }
+        if (p.state === 'toVan') { p.g.visible = false; p.state = 'inVan'; if (p.target === 'remote') netSend({ t: 'check', pid: peds.indexOf(p), cust: p.cust, i: p.i, j: p.j }); else openCheck(p); }
         else p.state = 'walk';
       } else {
         const sp = p.state === 'toVan' ? 2.4 : 1.6;
@@ -1064,9 +1117,12 @@ function updateTraffic(dt) {
     const pose = carPose(c);
     // зупинка перед бусом
     const ahead = new THREE.Vector3(Math.sin(pose.h), 0, Math.cos(pose.h));
-    const rel = tmp.set(van.pos.x - pose.x, 0, van.pos.z - pose.z);
-    const along = rel.dot(ahead), lat = Math.abs(rel.x * ahead.z - rel.z * ahead.x);
-    const blocked = along > 0 && along < 9 && lat < 2.6;
+    let blocked = false;
+    for (const vp of NET.remote ? [van.pos, NET.remote] : [van.pos]) {
+      const rel = tmp.set(vp.x - pose.x, 0, vp.z - pose.z);
+      const along = rel.dot(ahead), lat = Math.abs(rel.x * ahead.z - rel.z * ahead.x);
+      if (along > 0 && along < 9 && lat < 2.6) blocked = true;
+    }
     c.cur += ((blocked ? 0 : c.sp) - c.cur) * Math.min(1, dt * (blocked ? 6 : 1.5));
     c.t += c.dir * c.cur * dt;
     if (c.t > 132 || c.t < -132) { c.dir *= -1; c.t = Math.max(-131, Math.min(131, c.t)); }
@@ -1075,6 +1131,7 @@ function updateTraffic(dt) {
     for (const w of c.g.userData.wheels) w.rotation.x += c.cur * dt / 0.32;
   }
 }
+function confetti(x, z) { burst(tmp.set(x, 2, z), ['#f5d33a', '#5cb3e6', '#e0453a', '#ffffff', '#39a86a'], 50, 5, 9, 7, 1, 1.6); }
 function updateOrders(t) {
   for (const o of S.orders) {
     if (o.state === 'making' && S.time >= o.readyAt) {
@@ -1082,17 +1139,21 @@ function updateOrders(t) {
       const side = Math.floor(Math.random() * 4), n = [[0, -1], [1, 0], [0, 1], [-1, 0]][side], tg = rand(-10, 10);
       o.x = blockC(o.i) + n[0] * 22.5 + (n[1] !== 0 ? tg : 0); o.z = blockC(o.j) + n[1] * 22.5 + (n[0] !== 0 ? tg : 0);
       o.marker = deliveryMarker(o.x, o.z); sfx.good();
-      toast(`📦 Окуляри для ${o.name} готові — доставте в руки!`);
+      toast(`📦 Окуляри для ${o.name} готові — доставте в руки!`); netToast(`📦 Окуляри для ${o.name} готові — доставте в руки!`, 'good');
     }
     if (o.state === 'ready') {
       o.marker.children[2].position.y = 4 + Math.sin(t * 3) * 0.3;
       o.marker.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.08);
-      if (Math.hypot(van.pos.x - o.x, van.pos.z - o.z) < 6 && Math.abs(van.speed) < 6) {
+      const R = NET.remote;
+      const me = Math.hypot(van.pos.x - o.x, van.pos.z - o.z) < 6 && Math.abs(van.speed) < 6;
+      const mate = R && Math.hypot(R.x - o.x, R.z - o.z) < 6 && Math.abs(R.s) < 6;
+      if (me || mate) {
         o.state = 'done'; scene.remove(o.marker);
         S.money += o.total; S.delivered++; S.reviews.push(5); sfx.coin();
-        burst(tmp.set(o.x, 2, o.z), ['#f5d33a', '#5cb3e6', '#e0453a', '#ffffff', '#39a86a'], 50, 5, 9, 7, 1, 1.6);
-        toast(`✅ Доставлено ${o.name}! +${o.total} ₴`);
-        if (S.delivered === DAY_GOAL) setTimeout(() => toast('🏆 План дня виконано! Так тримати!'), 900);
+        confetti(o.x, o.z); netSend({ t: 'fx', x: o.x, z: o.z });
+        toast(me ? `✅ Доставлено ${o.name}! +${o.total} ₴` : `✅ Напарник доставив ${o.name}! +${o.total} ₴`);
+        netToast(me ? `✅ Напарник доставив ${o.name}! +${o.total} ₴` : `✅ Доставлено ${o.name}! +${o.total} ₴`, 'coin');
+        if (S.delivered === DAY_GOAL) setTimeout(() => { toast('🏆 План дня виконано! Так тримати!'); netToast('🏆 План дня виконано! Так тримати!'); }, 900);
       }
     }
   }
@@ -1140,15 +1201,184 @@ function updateCamera(dt, t) {
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
 }
 
+
+// ---------------------------------------------------------------- кооператив (WebRTC через PeerJS)
+// Хост веде «світ» (пішоходи, авто, час, гроші, замовлення), кожен гравець сам керує своїм бусом.
+const NET = { role: 'solo', peer: null, conn: null, code: '', remote: null, V2: null, markers: {}, tv: 0, tw: 0, ts: 0, snapPeds: null, snapCars: null };
+const r2 = v => Math.round(v * 100) / 100;
+function netSend(m) { if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
+function netToast(text, snd) { netSend({ t: 'toast', text, snd }); }
+function netStatus(t, err) { const el = $('netStatus'); el.innerHTML = t; el.style.color = err ? '#c0392b' : '#1f6f9f'; }
+function coopTag() {
+  const el = $('coopTag'); if (NET.role === 'solo') { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = NET.role === 'host'
+    ? `👥 Код: <b>${NET.code}</b><br>${NET.remote ? '<span style="color:#1a7f3c">напарник у грі ✅</span>' : 'чекаємо напарника…'}`
+    : `👥 Кооператив<br>${NET.conn && NET.conn.open ? '<span style="color:#1a7f3c">з’єднано ✅</span>' : '…'}`;
+}
+function stateSnap() {
+  return { time: r2(S.time), money: S.money, checks: S.checks, sold: S.sold, delivered: S.delivered, reviews: S.reviews,
+    orders: S.orders.filter(o => o.state !== 'done').map(o => ({ id: o.id, name: o.name, total: o.total, state: o.state, readyAt: o.readyAt, x: o.x, z: o.z })) };
+}
+function applyState(st) {
+  Object.assign(S, { time: st.time, money: st.money, checks: st.checks, sold: st.sold, delivered: st.delivered, reviews: st.reviews, orders: st.orders });
+  const keep = {};
+  for (const o of st.orders) if (o.state === 'ready') { keep[o.id] = 1; if (!NET.markers[o.id]) NET.markers[o.id] = deliveryMarker(o.x, o.z); }
+  for (const id in NET.markers) if (!keep[id]) { scene.remove(NET.markers[id]); delete NET.markers[id]; }
+}
+function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let k = 0; k < 5; k++) c += A[Math.floor(Math.random() * A.length)]; return c; }
+function hostGame() {
+  NET.role = 'host'; NET.code = newCode(); netStatus('Підключаємось до сервера…');
+  const peer = new Peer('mobopt-' + NET.code); NET.peer = peer;
+  peer.on('open', () => { if (S.mode === 'title') startGame(); toast(`👥 Код гри: ${NET.code} — надішли його другу`); coopTag(); });
+  peer.on('connection', c => {
+    if (NET.conn && NET.conn.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; }
+    NET.conn = c;
+    c.on('open', () => { c.send({ t: 'welcome', st: stateSnap() }); sfx.good(); toast('👥 Напарник приєднався до зміни!'); coopTag(); });
+    c.on('data', onNet);
+    c.on('close', partnerLeft); c.on('error', partnerLeft);
+  });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { } });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); hostGame(); return; }
+    if (S.mode === 'title') netStatus('Не вдалося підключитись до сервера кооперативу (' + e.type + '). Перевір інтернет.', true);
+    else toast('⚠️ Мережа: ' + e.type, 'neterr', 10);
+  });
+}
+function joinGame(code) {
+  code = code.trim().toUpperCase(); if (code.length < 4) { netStatus('Введи код, який показав друг', true); return; }
+  NET.role = 'guest'; NET.code = code; netStatus('З’єднуємось…');
+  const peer = new Peer(); NET.peer = peer;
+  peer.on('open', () => {
+    const c = peer.connect('mobopt-' + code, { reliable: true }); NET.conn = c;
+    c.on('data', onNet); c.on('close', hostLost); c.on('error', hostLost);
+    setTimeout(() => { if (S.mode === 'title') { netStatus('Не вдалося з’єднатися. Перевір код і спробуй ще раз.', true); NET.role = 'solo'; } }, 15000);
+  });
+  peer.on('error', e => {
+    netStatus(e.type === 'peer-unavailable' ? 'Гру з таким кодом не знайдено 🤷' : 'Помилка мережі: ' + e.type, true);
+    if (S.mode === 'title') NET.role = 'solo';
+  });
+}
+function partnerLeft() {
+  if (!NET.conn) return;
+  NET.conn = null; NET.remote = null; if (NET.V2) NET.V2.grp.visible = false;
+  for (const p of peds) if (p.target === 'remote' && (p.state === 'toVan' || p.state === 'inVan')) { p.state = 'leave'; p.g.visible = true; flag(p, false); }
+  toast('👋 Напарник вийшов з гри'); coopTag();
+}
+function hostLost() {
+  if (NET.lost) return; NET.lost = true;
+  if (S.mode === 'title') { netStatus('З’єднання розірвано', true); return; }
+  $('summary').style.display = 'flex'; S.mode = 'summary';
+  $('summary').innerHTML = `<div class="card"><div class="body"><div class="big">📡</div><h2 style="text-align:center">Зв’язок з напарником втрачено</h2><p style="text-align:center;font-weight:600">Можливо, він закрив гру або зник інтернет.</p><button class="primary" onclick="location.reload()">На головну</button></div></div>`;
+}
+function remoteVan() {
+  if (NET.V2) { NET.V2.grp.visible = true; return NET.V2; }
+  const V2 = buildVan(); scene.add(V2.grp);
+  const [c, g] = cv(256, 64);
+  g.fillStyle = 'rgba(245,211,58,.95)'; g.beginPath(); g.roundRect(4, 4, 248, 56, 28); g.fill();
+  g.fillStyle = '#1f2b36'; g.font = `900 30px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👥 Напарник', 128, 34);
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c), depthTest: false })); tag.scale.set(3, 0.75, 1); tag.position.y = 4; V2.grp.add(tag);
+  V2.grp.position.set(NET.remote.x, 0, NET.remote.z); V2.grp.rotation.order = 'YXZ'; V2.grp.rotation.y = NET.remote.h; V2.wheelA = 0;
+  NET.V2 = V2; return V2;
+}
+function onNet(m) {
+  switch (m.t) {
+    case 'welcome': applyState(m.st); startGame(); sfx.good(); toast('👥 Ти в кооперативі! Працюйте разом'); break;
+    case 'full': netStatus('У цій грі вже двоє гравців', true); NET.role = 'solo'; break;
+    case 'van': { const first = !NET.remote; NET.remote = m; if (first) { remoteVan(); coopTag(); } break; }
+    case 'world': NET.snapPeds = m.p; NET.snapCars = m.c; break;
+    case 'state': applyState(m.st); break;
+    case 'toast': toast(m.text); if (m.snd && sfx[m.snd]) sfx[m.snd](); break;
+    case 'fx': confetti(m.x, m.z); break;
+    case 'end': applyState(m.st); endDay(); break;
+    case 'newday': newDay(); break;
+    // запити гостя до хоста
+    case 'invite': {
+      const p = peds[m.pid];
+      if (p && p.flagged && p.state === 'walk' && NET.remote) { p.state = 'toVan'; p.target = 'remote'; p.inviteT = 0; netSend({ t: 'inviteOk', name: p.cust.name }); }
+      else netSend({ t: 'inviteNo' });
+      break;
+    }
+    case 'inviteOk': toast(`${m.name} іде до буса 🚶`); break;
+    case 'inviteNo': S.invite = null; van.locked = false; toast('Цього клієнта вже запросив напарник 🙂'); break;
+    case 'check': { const p = peds[m.pid]; if (p) { p.cust = m.cust; p.i = m.i; p.j = m.j; openCheck(p); } break; }
+    case 'result': applyOutcome(m.o, NET.remote || { x: 0, z: 0, h: 0 }, true); break;
+    case 'refuse': { const p = peds[m.pid]; if (p) { flag(p, false); p.cool = S.time + 30; } break; }
+    case 'horn': { const n = hornAt(m.x, m.z); if (n) netToast(`👀 Зацікавилось людей: ${n}`); break; }
+    case 'spend': S.money = Math.max(0, S.money - m.v); break;
+  }
+}
+function netTick(dt, t) {
+  if (NET.role === 'solo') return;
+  // свій бус — 15 разів на секунду
+  if ((NET.tv -= dt) <= 0 && S.mode !== 'title') {
+    NET.tv = 1 / 15;
+    netSend({ t: 'van', x: r2(van.pos.x), z: r2(van.pos.z), h: r2(van.h), p: r2(van.pitch), r: r2(van.roll), st: r2(van.steer), s: r2(van.speed), d: r2(van.dirt) });
+  }
+  if (NET.role === 'host' && NET.conn && NET.conn.open) {
+    if ((NET.tw -= dt) <= 0) {
+      NET.tw = 0.1;
+      netSend({ t: 'world',
+        p: peds.map(p => [r2(p.g.position.x), r2(p.g.position.z), r2(p.g.rotation.y), (p.flagged ? 1 : 0) | (p.state === 'walk' ? 2 : 0) | (p.g.visible ? 4 : 0), p.flagged && p.cust ? p.cust.name : 0]),
+        c: traffic.map(c => [r2(c.g.position.x), r2(c.g.position.z), r2(c.g.rotation.y)]) });
+    }
+    if ((NET.ts -= dt) <= 0) { NET.ts = 0.25; netSend({ t: 'state', st: stateSnap() }); }
+  }
+  // бус напарника — плавна інтерполяція
+  const R = NET.remote, V2 = NET.V2;
+  if (R && V2) {
+    const k = 1 - Math.exp(-dt * 12);
+    V2.grp.position.x += (R.x - V2.grp.position.x) * k; V2.grp.position.z += (R.z - V2.grp.position.z) * k;
+    let dh = R.h - V2.grp.rotation.y; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    V2.grp.rotation.set(V2.grp.rotation.x + (R.p - V2.grp.rotation.x) * k, V2.grp.rotation.y + dh * k, V2.grp.rotation.z + (R.r - V2.grp.rotation.z) * k);
+    V2.wheelA += R.s * dt / 0.4;
+    V2.wheels.forEach(w => (w.rotation.x = V2.wheelA)); V2.steerPivots.forEach(w => (w.rotation.y = R.st));
+    V2.dirtMats.forEach(m => (m.opacity = R.d * 0.95));
+  }
+  if (NET.role === 'guest') for (const id in NET.markers) { const mk = NET.markers[id]; mk.children[2].position.y = 4 + Math.sin(t * 3) * 0.3; mk.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.08); }
+}
+// у гостя пішоходи й авто просто повторюють те, що надсилає хост
+function guestWorld(dt, t) {
+  const k = 1 - Math.exp(-dt * 10);
+  if (NET.snapPeds) NET.snapPeds.forEach((d, i) => {
+    const p = peds[i]; if (!p) return;
+    const ox = p.g.position.x, oz = p.g.position.z;
+    const far = Math.hypot(d[0] - ox, d[1] - oz) > 8;
+    p.g.position.x = far ? d[0] : ox + (d[0] - ox) * k; p.g.position.z = far ? d[1] : oz + (d[1] - oz) * k;
+    let dh = d[2] - p.g.rotation.y; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.g.rotation.y += dh * k;
+    const fl = !!(d[3] & 1);
+    p.flagged = fl; p.bub.visible = fl; p.state = d[3] & 2 ? 'walk' : 'busy'; p.g.visible = !!(d[3] & 4);
+    if (fl) { if (!p.cust) p.cust = { name: d[4] }; else p.cust.name = d[4]; p.bub.position.y = 2.75 + Math.sin(t * 3 + p.phase) * 0.15; }
+    const moving = Math.hypot(p.g.position.x - ox, p.g.position.z - oz) > dt * 0.4;
+    const sw = moving ? Math.sin(t * 7 * p.sp + p.phase) * 0.55 : 0;
+    p.legs[0].rotation.x = sw * 0.75; p.legs[1].rotation.x = -sw * 0.75; p.arms[0].rotation.x = -sw * 0.65; p.arms[1].rotation.x = sw * 0.65;
+  });
+  if (NET.snapCars) NET.snapCars.forEach((d, i) => {
+    const c = traffic[i]; if (!c) return;
+    const ox = c.g.position.x, oz = c.g.position.z;
+    const far = Math.hypot(d[0] - ox, d[1] - oz) > 10;
+    c.g.position.x = far ? d[0] : ox + (d[0] - ox) * k; c.g.position.z = far ? d[1] : oz + (d[1] - oz) * k; c.g.rotation.y = d[2];
+    const v = Math.hypot(c.g.position.x - ox, c.g.position.z - oz) / Math.max(dt, 1e-3);
+    for (const w of c.g.userData.wheels) w.rotation.x += v * dt / 0.32;
+  });
+  // якщо хост не відповів на запрошення — розблокувати
+  if (S.invite && S.mode === 'drive' && S.time - (S.inviteT || 0) > 15) { S.invite = null; van.locked = false; }
+}
+$('btnHost').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') hostGame(); };
+$('btnJoin').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') joinGame($('joinCode').value); };
+$('joinCode').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('btnJoin').click(); });
+{ const m = /join=([A-Za-z0-9]+)/.exec(location.hash); if (m) $('joinCode').value = m[1].toUpperCase(); }
+
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  if (S.mode === 'drive') {
+  const coopHost = NET.role === 'host' && NET.remote;
+  if (S.mode === 'drive' || (coopHost && (S.mode === 'modal' || S.mode === 'wash'))) {
     S.time += dt;
-    if (S.time >= DAY_LEN) endDay();
-  }
+    if (S.time >= DAY_LEN && NET.role !== 'guest') endDay();
+  } else if (NET.role === 'guest' && S.mode !== 'title' && S.mode !== 'summary') S.time += dt;
   if (S.mode === 'wash') {
     S.washT -= dt; van.dirt = Math.max(0, van.dirt - dt * 0.6);
     for (let k = 0; k < 4; k++) spawn(tmp.set(van.pos.x + rand(-1.5, 1.5), 4.6, van.pos.z + rand(-3, 3)), new THREE.Vector3(rand(-1, 1), rand(-6, -3), rand(-1, 1)), pick(['#bfe3ff', '#ffffff', '#8fcaf0']), 0.7, 1);
@@ -1156,9 +1386,12 @@ function loop() {
   }
   if (S.mode !== 'summary') {
     if (S.mode === 'drive' || S.mode === 'title' || S.mode === 'wash') updateVan(S.mode === 'drive' ? dt : 0);
-    if (S.mode !== 'modal') { updatePeds(dt, t); updateTraffic(dt); }
-    if (S.mode === 'drive') { updateOrders(t); near = findNear(); }
+    if (NET.role === 'guest') { if (S.mode !== 'title') guestWorld(dt, t); }
+    else if (S.mode !== 'modal' || coopHost) { updatePeds(dt, t); updateTraffic(dt); }
+    if (NET.role !== 'guest' && (S.mode === 'drive' || coopHost)) updateOrders(t);
+    if (S.mode === 'drive') near = findNear();
   }
+  netTick(dt, t);
   updateArrow(t);
   // підказка
   const pr = $('prompt');
@@ -1194,7 +1427,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { S, van, peds, openCheck, flag, camera };
+window.__game = { S, van, peds, openCheck, flag, camera, NET };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
