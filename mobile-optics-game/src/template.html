@@ -31,6 +31,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 #dirt .bar b{display:block;height:100%;width:0;background:#7a5533}
 #prompt{position:absolute;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--yellow);color:var(--ink);font-weight:800;padding:10px 18px;border-radius:30px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none;pointer-events:auto;cursor:pointer;white-space:nowrap;font-size:15px;animation:pulse 1.2s infinite}
 @keyframes pulse{50%{transform:translateX(-50%) scale(1.06)}}
+#speedo{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 16px;text-align:center;min-width:92px}
+#speedo b{display:block;font-size:30px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}#speedo span{font-size:11px;font-weight:700;color:#5b6b78}
 #toast{position:absolute;left:50%;top:calc(90px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
 #toast div{background:rgba(31,43,54,.9);color:#fff;padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;animation:tin .3s ease-out;text-align:center;max-width:86vw}
 @keyframes tin{from{opacity:0;transform:translateY(-10px)}}
@@ -39,6 +41,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 #touch button.on{background:var(--yellow)}
 #tL{left:14px}#tR{left:100px}
 #tG{right:14px;width:84px!important;height:96px!important;border-radius:22px!important;background:#bfe6c9!important}
+#tS{right:120px;bottom:calc(112px + env(safe-area-inset-bottom))!important;width:52px!important;height:52px!important;font-size:13px!important}
 #tB{right:108px;border-radius:22px!important;background:#f4c6c1!important}
 #tH{right:24px;bottom:calc(126px + env(safe-area-inset-bottom))!important;width:56px!important;height:56px!important;font-size:22px!important}
 #start,#modal,#summary{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
@@ -101,6 +104,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   #dirt{width:120px;top:calc(132px + env(safe-area-inset-top))}
   #clock{top:calc(64px + env(safe-area-inset-top));left:auto;right:auto;transform:none;left:10px;display:none}
   .card .top h1{font-size:22px}
+  #speedo{left:14px;transform:none;bottom:calc(112px + env(safe-area-inset-bottom));padding:4px 12px;min-width:70px}#speedo b{font-size:22px}
   #toast{top:calc(190px + env(safe-area-inset-top))}
 }
 </style>
@@ -119,6 +123,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   <canvas id="minimap" width="300" height="300"></canvas>
   <div id="orders" class="panel"><h4>Замовлення</h4><div id="oList"><div class="o" style="border:0;color:#8a98a3">поки немає</div></div></div>
   <div id="dirt" class="panel">🚐 Бруд на бусі <span id="dPct">0%</span><div class="bar"><b id="dBar"></b></div></div>
+  <div id="speedo" class="panel"><b id="spd">0</b><span>км/год</span></div>
   <div id="prompt"></div>
   <div id="toast"></div>
 </div>
@@ -127,6 +132,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   <button id="tL" data-key="ArrowLeft">◀</button>
   <button id="tR" data-key="ArrowRight">▶</button>
   <button id="tB" data-key="ArrowDown">▼</button>
+  <button id="tS" data-key="Space">РУЧ</button>
   <button id="tG" data-key="ArrowUp">▲</button>
   <button id="tH" data-act="horn">📢</button>
 </div>
@@ -138,7 +144,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
       <p style="margin:0 0 6px;font-weight:700">Ти — водій і оптометрист бусика. Їзди містом і селами, запрошуй людей на <span class="yel">безкоштовну перевірку зору</span>, підбирай лінзи та оправи, а готові окуляри — доставляй у руки!</p>
       <div class="steps"><span>1 · Приїдемо до вас</span><span>2 · Перевіримо зір</span><span>3 · Підберемо окуляри</span><span>4 · Виготовимо за 1 день</span><span>5 · Доставимо в руки</span></div>
       <div class="keys">
-        <div><b>W A S D</b> / <b>стрілки</b> — керування, <b>Пробіл</b> — гальмо</div>
+        <div><b>W A S D</b> / <b>стрілки</b> — керування, <b>Пробіл</b> — ручник (занос)</div>
         <div><b>E</b> — запросити клієнта / помити бус, <b>H</b> — гучномовець 📢</div>
         <div><b>C</b> — камера, <b>M</b> — звук. На телефоні — кнопки на екрані.</div>
         <div style="margin-top:6px">👀 Люди з бульбашкою <b style="background:#5cb3e6;color:#fff;border-color:#2f8fcf">?</b> хочуть перевірити зір. Калюжі на сільських дорогах бруднять бус — брудному бусу менше довіряють, тож заїжджай на автомийку.</div>

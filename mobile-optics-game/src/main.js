@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import MODELS_GLB from './assets/models.glb';
 
 // ============================================================
 //  МОБІЛЬНА ОПТИКА — 3D гра
@@ -36,7 +39,10 @@ const SKY = new THREE.Color('#d3dce4');
 scene.background = SKY;
 scene.fog = new THREE.Fog(SKY, 70, 240);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 700);
-scene.add(new THREE.HemisphereLight('#f2f6ff', '#7d8577', 1.15));
+scene.add(new THREE.HemisphereLight('#f2f6ff', '#7d8577', 0.75));
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
 const sun = new THREE.DirectionalLight('#fff4e2', 1.7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -105,42 +111,49 @@ function eyeLetters(g, x, y, w, sizes, blurRows) {
   g.filter = 'none';
 }
 
+let MODELS;
+function boot() {
 // ---------------------------------------------------------------- van textures
-function sideTex() {
-  const W = 1024, H = 652; const [c, g] = cv(W, H);
+const SIDE_W = 3.6, SIDE_H = 2.23;   // наклейка на борт: f від -2.65 до 0.95, u від 0.55 до 2.78
+function sideTex(frontLeft) {
+  const W = 1024, H = Math.round(W * SIDE_H / SIDE_W); const [c, g] = cv(W, H);
+  const X = f => (frontLeft ? (0.95 - f) : (f + 2.65)) / SIDE_W * W, Y = u => (2.78 - u) / SIDE_H * H, R = m => m / SIDE_W * W;
+  const x0 = frontLeft ? 0 : W, sgn = frontLeft ? 1 : -1, L = (a) => frontLeft ? a : W - a;  // L: позиція від передньої кромки
   g.fillStyle = '#f8f9f9'; g.fillRect(0, 0, W, H);
   g.fillStyle = '#eef7fc'; g.fillRect(0, H * 0.68, W, H * 0.32);
   pattern(g, 0, H * 0.68, W, H * 0.32, 110, 46);
-  // синій банер
   g.fillStyle = '#5cb3e6'; g.fillRect(W * 0.03, H * 0.035, W * 0.94, H * 0.175);
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `900 ${H * 0.1}px ${FONT}`; g.fillText('МОБІЛЬНА ОПТИКА', W * 0.5, H * 0.1);
   g.font = `700 ${H * 0.032}px ${FONT}`; spaced(g, '7px'); g.fillText('ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', W * 0.5, H * 0.18); spaced(g, '0px');
-  // сіра панель з таблицею
   g.fillStyle = '#e9ecef'; g.fillRect(W * 0.03, H * 0.22, W * 0.94, H * 0.34);
-  g.fillStyle = '#fff'; g.fillRect(W * 0.05, H * 0.235, W * 0.3, H * 0.31);
-  eyeLetters(g, W * 0.06, H * 0.27, W * 0.28, [40, 30, 22, 16], true);
-  glasses(g, W * 0.2, H * 0.36, 70, 0, '#222', 9, false);
-  // список
+  const ex = frontLeft ? W * 0.62 : W * 0.05;   // таблиця ближче до задньої частини
+  g.fillStyle = '#fff'; g.fillRect(ex, H * 0.235, W * 0.33, H * 0.31);
+  eyeLetters(g, ex + W * 0.01, H * 0.27, W * 0.31, [40, 30, 22, 16], true);
+  glasses(g, ex + W * 0.165, H * 0.36, 74, 0, '#222', 9, false);
   const items = ['ПРИЇДЕМО ДО ВАС', 'ПЕРЕВІРИМО ЗІР', 'ПІДБЕРЕМО ОКУЛЯРИ', 'ВИГОТОВИМО ЗА 1 ДЕНЬ', 'ДОСТАВИМО В РУКИ'];
+  const lx = frontLeft ? W * 0.06 : W * 0.42;
   g.textAlign = 'left'; g.font = `800 ${H * 0.036}px ${FONT}`;
-  g.strokeStyle = '#5cb3e6'; g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.58, H * 0.25); g.lineTo(W * 0.58, H * 0.54); g.stroke();
-  items.forEach((t, k) => {
-    const y = H * (0.265 + k * 0.062);
-    g.fillStyle = '#5cb3e6'; g.beginPath(); g.arc(W * 0.58, y, 9, 0, 7); g.fill();
-    g.fillStyle = '#4a5560'; g.fillText(t, W * 0.6, y + 1);
-  });
-  // жовте коло + «безкоштовно»
-  g.fillStyle = '#f5d33a'; g.beginPath(); g.arc(W * 0.455, H * 0.33, H * 0.085, 0, 7); g.fill();
+  g.strokeStyle = '#5cb3e6'; g.lineWidth = 3; g.beginPath(); g.moveTo(lx, H * 0.25); g.lineTo(lx, H * 0.54); g.stroke();
+  items.forEach((t, k) => { const y = H * (0.265 + k * 0.062); g.fillStyle = '#5cb3e6'; g.beginPath(); g.arc(lx, y, 9, 0, 7); g.fill(); g.fillStyle = '#4a5560'; g.fillText(t, lx + W * 0.02, y + 1); });
+  const cx = frontLeft ? W * 0.5 : W * 0.88;
+  g.fillStyle = '#f5d33a'; g.beginPath(); g.arc(cx, H * 0.33, H * 0.085, 0, 7); g.fill();
   g.fillStyle = '#1f2b36'; g.textAlign = 'center'; g.font = `900 ${H * 0.03}px ${FONT}`;
-  g.fillText('ПЕРЕВІР', W * 0.455, H * 0.31); g.fillText('ЗІР ТУТ', W * 0.455, H * 0.345);
-  g.fillStyle = '#e0453a'; g.beginPath(); g.roundRect(W * 0.38, H * 0.415, W * 0.15, H * 0.055, 14); g.fill();
-  g.fillStyle = '#fff'; g.font = `900 ${H * 0.028}px ${FONT}`; g.fillText('БЕЗКОШТОВНО', W * 0.455, H * 0.443);
-  // жовта смуга
+  g.fillText('ПЕРЕВІР', cx, H * 0.31); g.fillText('ЗІР ТУТ', cx, H * 0.345);
+  g.fillStyle = '#e0453a'; g.beginPath(); g.roundRect(cx - W * 0.075, H * 0.415, W * 0.15, H * 0.055, 14); g.fill();
+  g.fillStyle = '#fff'; g.font = `900 ${H * 0.028}px ${FONT}`; g.fillText('БЕЗКОШТОВНО', cx, H * 0.443);
   g.fillStyle = '#f5d33a'; g.fillRect(0, H * 0.57, W, H * 0.12);
   g.fillStyle = '#1f2b36'; g.font = `900 ${H * 0.045}px ${FONT}`;
-  g.fillText('096 038 22 55', W * 0.7, H * 0.605); g.fillText('063 038 22 55', W * 0.7, H * 0.66);
-  g.font = `800 ${H * 0.042}px ${FONT}`; g.fillText('opticmobile.com.ua', W * 0.24, H * 0.632);
+  const px = frontLeft ? W * 0.27 : W * 0.73, wx = frontLeft ? W * 0.72 : W * 0.28;
+  g.fillText('096 038 22 55', px, H * 0.605); g.fillText('063 038 22 55', px, H * 0.66);
+  g.font = `800 ${H * 0.042}px ${FONT}`; g.fillText('opticmobile.com.ua', wx, H * 0.632);
+  // шви зсувних дверей / задніх дверей
+  g.strokeStyle = 'rgba(30,35,40,.45)'; g.lineWidth = 3;
+  for (const f of [-0.45, 0.92]) { g.beginPath(); g.moveTo(X(f), 0); g.lineTo(X(f), H); g.stroke(); }
+  g.beginPath(); g.moveTo(X(-0.45), Y(2.45)); g.lineTo(X(-2.6), Y(2.45)); g.stroke();
+  // виріз під колісну арку
+  g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(X(-1.85), Y(0.42), R(0.52), 0, 7); g.fill();
+  g.globalCompositeOperation = 'source-over';
   return tex(c);
 }
 function rearTex() {
@@ -164,34 +177,23 @@ function rearTex() {
   return tex(c);
 }
 function hoodTex() {
-  const [c, g] = cv(512, 512);
-  g.fillStyle = '#fbfcfc'; g.fillRect(0, 0, 512, 512);
-  pattern(g, 0, 0, 512, 512, 70, 50);
-  logo(g, 256, 230, 95);
+  const [c, g] = cv(1024, 300);
+  g.fillStyle = '#fbfcfc'; g.fillRect(0, 0, 1024, 300);
+  pattern(g, 0, 0, 1024, 300, 90, 56);
+  const grd = g.createRadialGradient(512, 150, 60, 512, 150, 140); grd.addColorStop(0, 'rgba(92,179,230,.9)'); grd.addColorStop(1, 'rgba(92,179,230,0)');
+  g.fillStyle = grd; g.beginPath(); g.arc(512, 150, 140, 0, 7); g.fill();
+  logo(g, 512, 150, 105);
   return tex(c);
 }
-function cabTex() {
-  const [c, g] = cv(256, 256);
-  g.fillStyle = '#f8f9f9'; g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#fff'; g.fillRect(150, 120, 70, 90);
-  g.fillStyle = '#111';
-  for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (srand() < 0.5 || (i < 3 && j < 3) || (i > 5 && j < 3) || (i < 3 && j > 5)) g.fillRect(155 + i * 6.6, 135 + j * 6.6, 6.6, 6.6);
-  g.fillRect(190, 40, 40, 6);
-  return tex(c);
-}
-function frontTex() {
-  const [c, g] = cv(512, 200);
-  g.fillStyle = '#f4f5f5'; g.fillRect(0, 0, 512, 200);
-  g.fillStyle = '#1b1d20'; g.beginPath(); g.roundRect(120, 40, 272, 150, 14); g.fill();
-  g.fillStyle = '#2b2e33'; for (let k = 0; k < 6; k++) g.fillRect(132, 62 + k * 21, 248, 10);
-  g.fillStyle = '#c9ced4'; g.fillRect(120, 34, 272, 12);
-  g.fillStyle = '#d7dadd'; g.beginPath(); g.arc(256, 105, 24, 0, 7); g.fill();
-  g.fillStyle = '#1b1d20'; g.beginPath(); g.arc(256, 105, 15, 0, 7); g.fill();
-  for (const x of [10, 400]) {
-    g.fillStyle = '#e8ecef'; g.beginPath(); g.roundRect(x, 18, 102, 74, 18); g.fill();
-    g.fillStyle = '#fffbe6'; g.beginPath(); g.arc(x + 34, 55, 22, 0, 7); g.arc(x + 74, 52, 16, 0, 7); g.fill();
-    g.fillStyle = '#f0a030'; g.fillRect(x + (x < 200 ? 80 : 4), 30, 18, 10);
+function qrTex() {
+  const [c, g] = cv(128, 160);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 160); g.fillStyle = '#111';
+  const q = 11, s = 104 / q;
+  for (let i = 0; i < q; i++) for (let j = 0; j < q; j++) {
+    const fin = (a, b) => i >= a && i < a + 3 && j >= b && j < b + 3;
+    if (fin(0, 0) || fin(q - 3, 0) || fin(0, q - 3) || srand() < .45) g.fillRect(12 + i * s, 12 + j * s, s, s);
   }
+  g.font = `700 14px ${FONT}`; g.textAlign = 'center'; g.fillText('СКАНУЙ', 64, 145);
   return tex(c);
 }
 function plateTex() {
@@ -209,91 +211,63 @@ function stickerTex() {
   g.fillText('OPTICMOBILE.COM.UA', 256, 34);
   return tex(c);
 }
-function dirtTex() {
-  const [c, g] = cv(512, 128);
-  const grd = g.createLinearGradient(0, 0, 0, 128);
-  grd.addColorStop(0, 'rgba(110,80,50,0)'); grd.addColorStop(0.45, 'rgba(110,80,50,0.55)'); grd.addColorStop(1, 'rgba(85,60,38,0.95)');
-  g.fillStyle = grd; g.fillRect(0, 0, 512, 128);
-  for (let k = 0; k < 260; k++) {
+function dirtTex(frontLeft) {
+  // бруд: f від -2.72 до 2.85 (5.57 м), u від 0.55 до 1.55
+  const W = 1024, H = Math.round(W / 5.57); const [c, g] = cv(W, H);
+  const X = f => (frontLeft ? (2.85 - f) : (f + 2.72)) / 5.57 * W, Y = u => (1.55 - u) * H, R = m => m / 5.57 * W;
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, 'rgba(110,80,50,0)'); grd.addColorStop(0.45, 'rgba(110,80,50,0.5)'); grd.addColorStop(1, 'rgba(85,60,38,0.95)');
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  for (let k = 0; k < 420; k++) {
     g.fillStyle = `rgba(${sr(70, 110)},${sr(50, 75)},${sr(30, 45)},${sr(0.3, 0.8)})`;
-    g.beginPath(); g.arc(sr(0, 512), sr(20, 128), sr(1, 7), 0, 7); g.fill();
+    g.beginPath(); g.ellipse(sr(0, W), sr(H * 0.15, H), sr(1, 6), sr(1, 9), 0, 0, 7); g.fill();
   }
+  g.globalCompositeOperation = 'destination-out';
+  for (const f of [1.95, -1.85]) { g.beginPath(); g.arc(X(f), Y(0.42), R(0.52), 0, 7); g.fill(); }
   return tex(c);
 }
 
-// ---------------------------------------------------------------- van model
+// ---------------------------------------------------------------- 3D-моделі з Blender
+function prepModels(root) {
+  const paint = {}, glass = new THREE.MeshPhysicalMaterial({ name: 'Glass', color: '#1a222a', roughness: 0.04, metalness: 0.1, clearcoat: 1, envMapIntensity: 1.8 });
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const m = o.material, n = m.name;
+    if (n === 'Paint') { o.material = paint[m.uuid] || (paint[m.uuid] = new THREE.MeshPhysicalMaterial({ name: 'Paint', color: m.color, roughness: 0.3, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 })); }
+    else if (n === 'Glass') o.material = glass;
+    else if (n === 'HeadLight') { m.emissiveIntensity = 0.7; m.roughness = 0.05; }
+    else if (n === 'TailLight') m.emissiveIntensity = 0.6;
+    else if (n === 'Chrome' || n === 'Rim') m.envMapIntensity = 1.4;
+  });
+}
+prepModels(MODELS);
 function buildVan() {
-  const grp = new THREE.Group();
-  const white = new THREE.MeshStandardMaterial({ color: '#f6f7f7', roughness: 0.45, metalness: 0.1 });
-  const black = new THREE.MeshStandardMaterial({ color: '#1d1f22', roughness: 0.8 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#46596b', roughness: 0.1, metalness: 0.35 });
-  const sT = sideTex();
-  const side = new THREE.MeshStandardMaterial({ map: sT, roughness: 0.45 });
-  const side2 = side;
-  const rear = new THREE.MeshStandardMaterial({ map: rearTex(), roughness: 0.45 });
-  const add = (geo, mats, x, y, z) => { const m = new THREE.Mesh(geo, mats); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; grp.add(m); return m; };
-  // кузов (вантажний відсік) — забиваємо текстури: +x ліво, -x право (правий бік із зсувними дверима)
-  add(new THREE.BoxGeometry(2.1, 2.45, 3.85), [side2, side, white, black, white, rear], 0, 1.725, -0.825);
-  // кабіна верх
-  const cab = new THREE.MeshStandardMaterial({ map: cabTex(), roughness: 0.45 });
-  const cabM = add(new THREE.BoxGeometry(2.1, 1.65, 0.8), [cab, cab, white, black, glass, white], 0, 2.125, 1.5);
-  // бічні вікна кабіни
-  for (const sx of [1, -1]) {
-    const w = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.75), glass);
-    w.position.set(sx * 1.056, 2.35, 1.55); w.rotation.y = sx * Math.PI / 2; grp.add(w);
-    const tri = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.4, 0.5), white);
-    tri.position.set(sx * 1.03, 2.05, 2.05); tri.rotation.x = -0.3; grp.add(tri);
-  }
-  // нижня передня частина
-  add(new THREE.BoxGeometry(2.1, 0.85, 1.55), [white, white, white, black, new THREE.MeshStandardMaterial({ map: frontTex(), roughness: 0.4 }), white], 0, 0.875, 1.875);
-  // капот
-  const hood = add(new THREE.BoxGeometry(2.06, 0.12, 0.8), [white, white, new THREE.MeshStandardMaterial({ map: hoodTex(), roughness: 0.4 }), white, white, white], 0, 1.33, 2.3);
-  hood.rotation.x = 0.28;
-  // лобове скло
-  const ws = add(new THREE.BoxGeometry(2.04, 1.62, 0.06), glass, 0, 2.15, 2.0);
-  ws.rotation.x = -0.3;
-  const st = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.2), new THREE.MeshStandardMaterial({ map: stickerTex(), roughness: 0.6 }));
-  st.position.set(0, 2.82, 1.85); st.rotation.x = -0.3; grp.add(st);
-  // бампери, молдинги
-  add(new THREE.BoxGeometry(2.2, 0.42, 0.3), black, 0, 0.55, 2.62);
-  add(new THREE.BoxGeometry(2.2, 0.36, 0.25), black, 0, 0.55, -2.76);
-  for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.06, 0.22, 4.6), black, sx * 1.07, 0.85, 0.1);
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.14), new THREE.MeshBasicMaterial({ map: plateTex() }));
-  plate.position.set(0, 0.55, 2.78); grp.add(plate);
-  const plate2 = plate.clone(); plate2.position.set(-0.45, 0.95, -2.76); plate2.rotation.y = Math.PI; grp.add(plate2);
-  // фари (світяться)
-  const lightM = new THREE.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff3c4', emissiveIntensity: 0.6 });
-  for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.4, 0.26, 0.05), lightM, sx * 0.82, 1.08, 2.66);
-  const tailM = new THREE.MeshStandardMaterial({ color: '#b3141b', emissive: '#5a0000' });
-  for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.18, 0.6, 0.06), tailM, sx * 0.98, 1.25, -2.77);
-  // дзеркала
-  for (const sx of [1, -1]) add(new THREE.BoxGeometry(0.12, 0.42, 0.24), black, sx * 1.22, 2.05, 1.85);
-  // антена
-  add(new THREE.CylinderGeometry(0.012, 0.02, 0.6), black, 0.3, 3.24, 1.4);
-  // колеса
-  const tire = new THREE.MeshStandardMaterial({ color: '#191a1c', roughness: 0.9 });
-  const hub = new THREE.MeshStandardMaterial({ color: '#9aa1a8', roughness: 0.4, metalness: 0.6 });
+  const grp = MODELS.getObjectByName('Van').clone(true);
+  grp.position.set(0, 0, 0);
   const wheels = [], steerPivots = [];
-  for (const [x, z] of [[1, 1.9], [-1, 1.9], [1, -1.85], [-1, -1.85]]) {
-    const pivot = new THREE.Group(); pivot.position.set(x * 0.96, 0.4, z); grp.add(pivot);
-    const w = new THREE.Group(); pivot.add(w);
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 20), tire); t.rotation.z = Math.PI / 2; t.castShadow = true; w.add(t);
-    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.31, 10), hub); h.rotation.z = Math.PI / 2; w.add(h);
-    wheels.push(w); if (z > 0) steerPivots.push(pivot);
+  for (const n of ['Van_WheelFL', 'Van_WheelFR', 'Van_WheelRL', 'Van_WheelRR']) {
+    const w = grp.getObjectByName(n); w.rotation.order = 'YXZ'; wheels.push(w); if (n[9] === 'F') steerPivots.push(w);
   }
-  // бруд (накладка)
-  const dT = dirtTex();
+  const decal = (map, w, h, x, y, z, ry, rx = 0, mat) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat || new THREE.MeshPhysicalMaterial({ map, transparent: true, roughness: .35, clearcoat: .8, clearcoatRoughness: .12, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.rotation.order = 'YXZ'; m.rotation.set(rx, ry, 0); m.position.set(x, y, z); m.receiveShadow = true; grp.add(m); return m;
+  };
+  decal(sideTex(true), SIDE_W, SIDE_H, 1.034, 1.665, -0.85, Math.PI / 2);
+  decal(sideTex(false), SIDE_W, SIDE_H, -1.034, 1.665, -0.85, -Math.PI / 2);
+  decal(rearTex(), 1.86, 2.2, 0, 1.65, -2.818, Math.PI);
+  decal(hoodTex(), 1.72, 0.5, 0, 1.368, 2.52, 0, -Math.PI / 2 + 0.37);
+  decal(stickerTex(), 1.55, 0.16, 0, 2.5, 1.726, 0, -0.4636);
+  const q = qrTex(); decal(q, .22, .275, 1.034, 1.3, 1.5, Math.PI / 2); decal(q, .22, .275, -1.034, 1.3, 1.5, -Math.PI / 2);
+  const pt = plateTex(); decal(pt, .52, .115, 0, .5, 3.043, 0); decal(pt, .52, .115, .45, .86, -2.834, Math.PI);
   const dirtMats = [];
-  for (const sx of [1, -1]) {
-    const m = new THREE.MeshStandardMaterial({ map: dT, transparent: true, opacity: 0, depthWrite: false, roughness: 1 });
-    dirtMats.push(m);
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.25), m);
-    p.position.set(sx * 1.075, 1.05, -0.1); p.rotation.y = sx * Math.PI / 2; grp.add(p);
+  for (const s of [1, -1]) {
+    const m = new THREE.MeshStandardMaterial({ map: dirtTex(s > 0), transparent: true, opacity: 0, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4 });
+    dirtMats.push(m); decal(null, 5.57, 1.0, s * 1.038, 1.05, 0.065, s * Math.PI / 2, 0, m);
   }
-  const mR = new THREE.MeshStandardMaterial({ map: dT, transparent: true, opacity: 0, depthWrite: false });
-  dirtMats.push(mR);
-  const pr = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.1), mR); pr.position.set(0, 1.05, -2.78); pr.rotation.y = Math.PI; grp.add(pr);
-  return { grp, wheels, steerPivots, dirtMats, cabM };
+  const mR = new THREE.MeshStandardMaterial({ map: dirtTex(true), transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  mR.map.repeat.x = 0.36; dirtMats.push(mR); decal(null, 1.9, 1.0, 0, 1.05, -2.822, Math.PI, 0, mR);
+  return { grp, wheels, steerPivots, dirtMats };
 }
 
 // ---------------------------------------------------------------- world: ground
@@ -543,7 +517,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
 // ---------------------------------------------------------------- van
 const V = buildVan();
 scene.add(V.grp);
-const van = { pos: new THREE.Vector3(blockC(3) - 6, 0, roadC(4) + 3), h: Math.PI / 2, speed: 0, steer: 0, dirt: 0.1, wheelA: 0, locked: true };
+const van = { pos: new THREE.Vector3(blockC(3) - 6, 0, roadC(4) + 3), h: Math.PI / 2, speed: 0, vx: 0, vz: 0, yaw: 0, steer: 0, dirt: 0.1, wheelA: 0, locked: true, pitch: 0, pitchV: 0, roll: 0, rollV: 0, ax: 0, slip: 0 };
 const fwd = () => new THREE.Vector3(Math.sin(van.h), 0, Math.cos(van.h));
 const rightV = () => new THREE.Vector3(-Math.cos(van.h), 0, Math.sin(van.h));
 
@@ -563,26 +537,26 @@ function bubbleTex(sym, bg) {
 }
 const bubbleMat = new THREE.SpriteMaterial({ map: bubbleTex('glasses', '#5cb3e6'), depthTest: false });
 const peds = [];
-const pedGeo = { leg: new THREE.BoxGeometry(0.18, 0.85, 0.2), body: new THREE.BoxGeometry(0.52, 0.75, 0.32), arm: new THREE.BoxGeometry(0.14, 0.7, 0.16), head: new THREE.SphereGeometry(0.19, 12, 10), hat: new THREE.CylinderGeometry(0.17, 0.2, 0.18, 10) };
-const pantsMat = new THREE.MeshStandardMaterial({ color: '#23272d', roughness: .9 });
+const PED_SRC = ['PedA', 'PedB'].map(n => MODELS.getObjectByName(n));
+const PANTS = ['#2a2d33', '#3b3f4a', '#4a3f35', '#23272d', '#33405a'];
+const HAIR = ['#4a3426', '#2b2018', '#8a6a45', '#bdb8ae', '#6b4a30'];
 function makePed(i, j) {
-  const g = new THREE.Group();
-  const coat = new THREE.MeshStandardMaterial({ color: pick(COATS), roughness: .85 });
-  const skin = new THREE.MeshStandardMaterial({ color: pick(SKIN), roughness: .7 });
-  const hatM = new THREE.MeshStandardMaterial({ color: pick(COATS), roughness: .9 });
-  const legs = [], arms = [];
-  for (const sx of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(sx * 0.13, 0.88, 0); g.add(hip);
-    const l = new THREE.Mesh(pedGeo.leg, pantsMat); l.position.y = -0.43; l.castShadow = true; hip.add(l); legs.push(hip);
-    const sh = new THREE.Group(); sh.position.set(sx * 0.34, 1.55, 0); g.add(sh);
-    const a = new THREE.Mesh(pedGeo.arm, coat); a.position.y = -0.33; a.castShadow = true; sh.add(a); arms.push(sh);
-  }
-  const b = new THREE.Mesh(pedGeo.body, coat); b.position.y = 1.25; b.castShadow = true; g.add(b);
-  const h = new THREE.Mesh(pedGeo.head, skin); h.position.y = 1.83; h.castShadow = true; g.add(h);
-  const hat = new THREE.Mesh(pedGeo.hat, hatM); hat.position.y = 2.0; g.add(hat);
-  const bub = new THREE.Sprite(bubbleMat); bub.scale.set(1.3, 1.3, 1); bub.position.y = 3.0; bub.visible = false; g.add(bub);
+  const k = Math.random() < 0.5 ? 0 : 1, name = k ? 'PedB' : 'PedA';
+  const g = PED_SRC[k].clone(true); g.position.set(0, 0, 0);
+  const mats = {};
+  const col = { Coat: pick(COATS), Hat: pick(COATS), Scarf: pick(['#c98a2b', '#a23b3b', '#e7e1d6', '#3b6b4a', '#5cb3e6', '#6b4a8a']), Pants: pick(PANTS), Hair: pick(HAIR), Skin: pick(SKIN) };
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    const n = o.material.name;
+    if (col[n]) { if (!mats[n]) { mats[n] = o.material.clone(); mats[n].color.set(col[n]); } o.material = mats[n]; }
+  });
+  g.scale.setScalar(rand(0.93, 1.06));
+  const legs = [g.getObjectByName(name + '_LegL'), g.getObjectByName(name + '_LegR')];
+  const arms = [g.getObjectByName(name + '_ArmL'), g.getObjectByName(name + '_ArmR')];
+  const bub = new THREE.Sprite(bubbleMat); bub.scale.set(1.2, 1.2, 1); bub.position.y = 2.75; bub.visible = false; g.add(bub);
   scene.add(g);
-  const p = { g, legs, arms, bub, i, j, cx: blockC(i), cz: blockC(j), s: Math.random() * 8 * WALK, dir: Math.random() < .5 ? 1 : -1, sp: rand(1.1, 1.7), state: 'walk', flagged: false, phase: Math.random() * 6, cust: null, cool: 0, dodge: 0 };
+  const p = { g, legs, arms, bub, i, j, cx: blockC(i), cz: blockC(j), s: Math.random() * 8 * WALK, dir: Math.random() < .5 ? 1 : -1, sp: rand(1.1, 1.6), state: 'walk', flagged: false, phase: Math.random() * 6, cust: null, cool: 0, dodge: 0 };
   peds.push(p); placePed(p, 0); return p;
 }
 function rectPos(p) {
@@ -609,22 +583,19 @@ function flag(p, on) { p.flagged = on; p.bub.visible = on; if (on && !p.cust) p.
 
 // ---------------------------------------------------------------- traffic
 const traffic = [];
-function carModel(color) {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color, roughness: .35, metalness: .3 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 4.1), m); body.position.y = 0.65; body.castShadow = true; g.add(body);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2.1), [m, m, m, m, new THREE.MeshStandardMaterial({ color: '#1c2733', roughness: .1, metalness: .5 }), new THREE.MeshStandardMaterial({ color: '#1c2733', roughness: .1, metalness: .5 })]);
-  top.position.set(0, 1.28, -0.2); top.castShadow = true; g.add(top);
-  const tm = new THREE.MeshStandardMaterial({ color: '#151515' });
-  for (const [x, z] of [[.85, 1.3], [-.85, 1.3], [.85, -1.3], [-.85, -1.3]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(.33, .33, .25, 12), tm); w.rotation.z = Math.PI / 2; w.position.set(x, .33, z); g.add(w); }
-  const hl = new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#fff6d0', emissiveIntensity: .5 });
-  for (const x of [-.6, .6]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.35, .15, .05), hl); l.position.set(x, .75, 2.06); g.add(l); }
-  scene.add(g); return g;
+function carModel(color, kind) {
+  const g = MODELS.getObjectByName(kind).clone(true); g.position.set(0, 0, 0);
+  let paint = null; const wheels = [];
+  g.traverse(o => {
+    if (o.isMesh && o.material.name === 'Paint') { paint = paint || o.material.clone(); paint.color.set(color); o.material = paint; }
+    if (/^(Sedan|Hatch)_W\d-?1$/.test(o.name)) wheels.push(o);
+  });
+  g.userData.wheels = wheels; scene.add(g); return g;
 }
 const CARCOL = ['#f2c230', '#d9dcdf', '#2b2b2b', '#a8322e', '#2a5da8', '#f4f4f4', '#5b6b4a', '#8d9399', '#f2c230', '#3c3c44'];
 for (let k = 0; k < 12; k++) {
   const vert = k % 2 === 0, road = roadC(1 + (k % 6)), dir = Math.random() < .5 ? 1 : -1;
-  traffic.push({ g: carModel(CARCOL[k % CARCOL.length]), vert, road, dir, t: rand(-120, 120), sp: rand(7, 11), cur: 0 });
+  traffic.push({ g: carModel(CARCOL[k % CARCOL.length], k % 3 ? 'Sedan' : 'Hatch'), vert, road, dir, t: rand(-120, 120), sp: rand(7, 11), cur: 0 });
 }
 function carPose(c) {
   // правосторонній рух: смуга праворуч від напрямку руху
@@ -749,7 +720,7 @@ document.querySelectorAll('#touch button').forEach(b => {
 $('prompt').addEventListener('pointerdown', e => { e.preventDefault(); action(); });
 const inp = () => ({
   up: keys.KeyW || keys.ArrowUp || keys.TArrowUp, down: keys.KeyS || keys.ArrowDown || keys.TArrowDown,
-  left: keys.KeyA || keys.ArrowLeft || keys.TArrowLeft, right: keys.KeyD || keys.ArrowRight || keys.TArrowRight, brake: keys.Space,
+  left: keys.KeyA || keys.ArrowLeft || keys.TArrowLeft, right: keys.KeyD || keys.ArrowRight || keys.TArrowRight, brake: keys.Space || keys.TSpace,
 });
 
 function horn() {
@@ -938,73 +909,113 @@ function drawMinimap() {
 // ---------------------------------------------------------------- update loops
 const tmp = new THREE.Vector3();
 let lastPuddle = -1;
+// Фізика: «велосипедна» модель з обмеженим зчепленням, ковзанням, кермом,
+// що повертається в центр, кривою двигуна з передачами та підвіскою (крен/тангаж).
+const PH = { L: 3.8, steerMax: 0.6, engine: 4.6, vmax: 25, vmaxDirt: 14, brake: 9.5, rev: 3.5, vrev: 6 };
+const GEARS = [0, 6, 11.5, 17, 22, 40];
 function updateVan(dt) {
+  if (dt <= 0.0002) { placeVan(0); return; }
   const I = van.locked ? {} : inp();
   const dirt = isDirt(van.pos.x, van.pos.z);
-  const maxF = dirt ? 13 : 20, maxR = -7;
-  if (I.up) van.speed += (van.speed < 0 ? 30 : 11) * dt;
-  else if (I.down) van.speed -= (van.speed > 0 ? 28 : 7) * dt;
-  else van.speed -= Math.sign(van.speed) * Math.min(Math.abs(van.speed), 4 * dt);
-  if (I.brake || van.locked) van.speed -= Math.sign(van.speed) * Math.min(Math.abs(van.speed), 35 * dt);
-  if (van.speed > maxF) van.speed = Math.max(maxF, van.speed - 15 * dt);
-  if (van.speed < maxR) van.speed = maxR;
-  const st = (I.left ? 1 : 0) - (I.right ? 1 : 0);
-  van.steer += (st - van.steer) * Math.min(1, dt * 7);
-  const sp = van.speed;
-  van.h += van.steer * 1.9 * dt * Math.sign(sp) * Math.min(1, Math.abs(sp) / 5) * (1 - Math.abs(sp) / 55);
-  van.pos.addScaledVector(fwd(), sp * dt);
-  // калюжі
   let inP = -1;
   puddles.forEach((p, k) => { if (Math.hypot(van.pos.x - p.x, van.pos.z - p.z) < p.r + 0.8) inP = k; });
+  let grip = inP >= 0 ? 0.42 : dirt ? 0.62 : 0.88;
+  if (I.brake) grip *= 0.55;   // ручник — задня вісь ковзає
+  let f = fwd(), r = rightV();
+  let vf = van.vx * f.x + van.vz * f.z, vl = van.vx * r.x + van.vz * r.z;
+  // кермо: чим більша швидкість, тим менший кут; плавно повертається в центр
+  const steerIn = (I.left ? 1 : 0) - (I.right ? 1 : 0);
+  const maxS = PH.steerMax / (1 + Math.abs(vf) / 8);
+  const target = steerIn * maxS, rate = steerIn ? 1.5 : 3.2;
+  van.steer += Math.max(-rate * dt, Math.min(rate * dt, target - van.steer));
+  // поздовжня динаміка
+  const vmax = dirt ? PH.vmaxDirt : PH.vmax;
+  let ax = 0;
+  if (I.up) ax = vf < -0.3 ? PH.brake * grip : PH.engine * Math.max(0, 1 - Math.pow(Math.max(0, vf) / vmax, 2)) * (0.7 + 0.3 * grip);
+  else if (I.down) ax = vf > 0.3 ? -PH.brake * grip : -PH.rev * Math.max(0, 1 + vf / PH.vrev);
+  else ax = -Math.sign(vf) * Math.min(Math.abs(vf) / dt, 0.9 + Math.abs(vf) * 0.04);   // гальмування двигуном
+  if (I.brake) ax -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, 6.5 * grip);
+  if (van.locked) ax = -Math.sign(vf) * Math.min(Math.abs(vf) / dt, 8);
+  ax -= 0.0022 * vf * Math.abs(vf);
+  if (inP >= 0) ax -= vf * 1.4;
+  if (vf > vmax) ax -= (vf - vmax) * 1.5;
+  vf += ax * dt;
+  if (!I.up && !I.down && Math.abs(vf) < 0.08) vf = 0;
+  // бічне ковзання гаситься зчепленням
+  vl *= Math.exp(-dt * 7.5 * grip);
+  van.slip = Math.abs(vl);
+  van.vx = f.x * vf + r.x * vl; van.vz = f.z * vf + r.z * vl;
+  // поворот
+  let yawT = vf * Math.tan(van.steer) / PH.L;
+  const aLatMax = 8.2 * grip;
+  if (Math.abs(yawT * vf) > aLatMax) yawT = Math.sign(yawT) * aLatMax / Math.max(Math.abs(vf), 0.1);
+  if (I.brake && Math.abs(vf) > 5) yawT *= 1.35;   // ручник додає занос
+  van.yaw += (yawT - van.yaw) * Math.min(1, dt * 9 * grip);
+  van.h += van.yaw * dt;
+  van.pos.x += van.vx * dt; van.pos.z += van.vz * dt;
+  van.speed = vf; van.ax = ax;
+  const sp = vf;
+  // калюжі
   if (inP >= 0) {
-    van.speed *= 1 - 1.6 * dt;
     van.dirt = Math.min(1, van.dirt + 0.05 * dt * Math.abs(sp));
-    if (Math.abs(sp) > 2 && Math.random() < 0.7) for (const s of [-1, 1]) spawn(tmp.copy(van.pos).addScaledVector(rightV(), s * 1.1).setY(0.3), new THREE.Vector3(rand(-3, 3), rand(2, 5), rand(-3, 3)).addScaledVector(rightV(), s * 3), pick(['#5b4532', '#6e5440', '#4d3a2a']), 0.8, 1.2);
+    if (Math.abs(sp) > 2 && Math.random() < 0.8) for (const s of [-1, 1]) spawn(tmp.copy(van.pos).addScaledVector(rightV(), s * 1.1).setY(0.3), new THREE.Vector3(rand(-3, 3), rand(2, 5), rand(-3, 3)).addScaledVector(rightV(), s * 3), pick(['#5b4532', '#6e5440', '#4d3a2a']), 0.8, 1.2);
     if (inP !== lastPuddle && Math.abs(sp) > 3) { sfx.splash(); if (van.dirt > 0.5) toast('💦 Бус забруднився — заїдьте на автомийку', 'dirty', 20); }
   }
   lastPuddle = inP;
   if (dirt) van.dirt = Math.min(1, van.dirt + 0.0012 * Math.abs(sp) * dt);
+  // занос: дим/бризки з-під коліс і писк шин
+  if (van.slip > 2.2 && Math.abs(sp) > 4) {
+    const rr = tmp.copy(van.pos).addScaledVector(fwd(), -1.85).setY(0.2);
+    spawn(rr, new THREE.Vector3(rand(-.5, .5), rand(.5, 1.5), rand(-.5, .5)), dirt ? '#6e5440' : '#d9dde0', 0.9, 1.6, -0.5);
+    if (!dirt && Math.random() < dt * 6) noise(0.25, 0.08, 2200, 6);
+  }
   // колізії з будівлями
-  const f = fwd();
-  for (const off of [2.0, 0, -2.0]) {
-    const cx = van.pos.x + f.x * off, cz = van.pos.z + f.z * off, r = 1.2;
+  f = fwd();
+  const hit = (nx, nz, push) => {
+    van.pos.x += nx * push; van.pos.z += nz * push;
+    const vn = van.vx * nx + van.vz * nz;
+    if (vn < 0) {
+      if (-vn > 4) { sfx.bump(); toast('💥 Обережно!', 'bump', 2); van.pitchV += 1.2; }
+      van.vx -= 1.25 * vn * nx; van.vz -= 1.25 * vn * nz; van.vx *= 0.7; van.vz *= 0.7; van.yaw *= 0.5;
+    }
+  };
+  for (const off of [2.1, 0.7, -0.7, -2.1]) {
+    const cx = van.pos.x + f.x * off, cz = van.pos.z + f.z * off, rad = 1.15;
     for (const c of colliders) {
       const nx = Math.max(c.x0, Math.min(cx, c.x1)), nz = Math.max(c.z0, Math.min(cz, c.z1));
       const dx = cx - nx, dz = cz - nz, d = Math.hypot(dx, dz);
-      if (d < r) {
-        const push = r - d + 0.01; const ux = d > 1e-4 ? dx / d : 0, uz = d > 1e-4 ? dz / d : 1;
-        van.pos.x += ux * push; van.pos.z += uz * push;
-        if (Math.abs(van.speed) > 4) { sfx.bump(); toast('💥 Обережно!', 'bump', 2); }
-        van.speed *= -0.25;
-      }
+      if (d < rad) hit(d > 1e-4 ? dx / d : 0, d > 1e-4 ? dz / d : 1, rad - d + 0.01);
     }
   }
-  // колізії з авто
   for (const c of traffic) {
     const d = Math.hypot(van.pos.x - c.g.position.x, van.pos.z - c.g.position.z);
-    if (d < 3.2) {
-      const ux = (van.pos.x - c.g.position.x) / d, uz = (van.pos.z - c.g.position.z) / d;
-      van.pos.x += ux * (3.2 - d); van.pos.z += uz * (3.2 - d);
-      if (Math.abs(van.speed) > 4) { sfx.bump(); toast('💥 Дотримуйтесь дистанції!', 'carbump', 3); }
-      van.speed *= -0.3;
-    }
+    if (d < 3.2) { if (Math.hypot(van.vx, van.vz) > 4) toast('💥 Дотримуйтесь дистанції!', 'carbump', 3); hit((van.pos.x - c.g.position.x) / d, (van.pos.z - c.g.position.z) / d, 3.2 - d); }
   }
   van.pos.x = Math.max(-205, Math.min(205, van.pos.x)); van.pos.z = Math.max(-205, Math.min(205, van.pos.z));
-  // вигляд
-  V.grp.position.copy(van.pos);
-  V.grp.position.y = dirt ? Math.sin(performance.now() * 0.02) * 0.03 * Math.min(1, Math.abs(sp) / 6) : 0;
-  V.grp.rotation.y = van.h;
-  V.grp.rotation.z = -van.steer * Math.min(1, Math.abs(sp) / 20) * 0.04;
+  // підвіска: тангаж від розгону/гальмування, крен у поворотах
+  const aLat = vf * van.yaw;
+  const pT = Math.max(-0.06, Math.min(0.06, -ax * 0.0065)), rT = Math.max(-0.06, Math.min(0.06, aLat * 0.0085));
+  van.pitchV += ((pT - van.pitch) * 70 - van.pitchV * 9) * dt; van.pitch += van.pitchV * dt;
+  van.rollV += ((rT - van.roll) * 60 - van.rollV * 8) * dt; van.roll += van.rollV * dt;
   van.wheelA += sp * dt / 0.4;
-  V.wheels.forEach(w => (w.rotation.x = van.wheelA));
-  V.steerPivots.forEach(p => (p.rotation.y = van.steer * 0.45));
-  V.dirtMats.forEach(m => (m.opacity = van.dirt * 0.95));
+  placeVan(dt, dirt);
   if (eng && AC) {
-    const a = Math.abs(sp) / 20; const vol = muted ? 0 : 0.035 + a * 0.05;
-    eng.gn.gain.setTargetAtTime(S.mode === 'title' ? 0 : vol, AC.currentTime, .1);
-    eng.o.frequency.setTargetAtTime(48 + a * 70, AC.currentTime, .1); eng.o2.frequency.setTargetAtTime(24 + a * 35, AC.currentTime, .1);
-    eng.f.frequency.setTargetAtTime(260 + a * 500, AC.currentTime, .1);
+    const v = Math.abs(sp); let gi = 0; while (gi < GEARS.length - 2 && v > GEARS[gi + 1]) gi++;
+    const rpm = 0.22 + 0.78 * Math.min(1, (v - GEARS[gi]) / (GEARS[gi + 1] - GEARS[gi])) * (gi === 0 ? 1 : 0.75) + (gi ? 0.25 : 0);
+    const load = I.up ? 1 : 0.4, vol = muted || S.mode === 'title' ? 0 : 0.03 + rpm * 0.035 * load + 0.01;
+    eng.gn.gain.setTargetAtTime(vol, AC.currentTime, .08);
+    eng.o.frequency.setTargetAtTime(38 + rpm * 85, AC.currentTime, .06); eng.o2.frequency.setTargetAtTime(19 + rpm * 42, AC.currentTime, .06);
+    eng.f.frequency.setTargetAtTime(220 + rpm * 520 * load, AC.currentTime, .08);
   }
+}
+function placeVan(dt, dirt) {
+  V.grp.position.copy(van.pos);
+  V.grp.position.y = dirt ? Math.sin(performance.now() * 0.018) * 0.025 * Math.min(1, Math.abs(van.speed) / 6) : 0;
+  V.grp.rotation.order = 'YXZ';
+  V.grp.rotation.set(van.pitch, van.h, van.roll);
+  V.wheels.forEach(w => (w.rotation.x = van.wheelA));
+  V.steerPivots.forEach(p => (p.rotation.y = van.steer));
+  V.dirtMats.forEach(m => (m.opacity = van.dirt * 0.95));
 }
 function updatePeds(dt, t) {
   for (const p of peds) {
@@ -1034,8 +1045,9 @@ function updatePeds(dt, t) {
     }
     // анімація ходьби
     const sw = moving ? Math.sin(t * 7 * p.sp + p.phase) * 0.55 : 0;
-    p.legs[0].rotation.x = sw; p.legs[1].rotation.x = -sw; p.arms[0].rotation.x = -sw * 0.8; p.arms[1].rotation.x = sw * 0.8;
-    if (p.flagged) p.bub.position.y = 3 + Math.sin(t * 3 + p.phase) * 0.15;
+    p.legs[0].rotation.x = sw * 0.75; p.legs[1].rotation.x = -sw * 0.75; p.arms[0].rotation.x = -sw * 0.65; p.arms[1].rotation.x = sw * 0.65;
+    if (p.flagged) p.bub.position.y = 2.75 + Math.sin(t * 3 + p.phase) * 0.15;
+    p.g.children[0] && (p.g.position.y = moving ? Math.abs(Math.sin(t * 7 * p.sp + p.phase)) * 0.03 : 0);
   }
   // нові потенційні клієнти
   S.flagTimer -= dt;
@@ -1060,6 +1072,7 @@ function updateTraffic(dt) {
     if (c.t > 132 || c.t < -132) { c.dir *= -1; c.t = Math.max(-131, Math.min(131, c.t)); }
     const q = carPose(c);
     c.g.position.set(q.x, 0, q.z); c.g.rotation.y = q.h;
+    for (const w of c.g.userData.wheels) w.rotation.x += c.cur * dt / 0.32;
   }
 }
 function updateOrders(t) {
@@ -1098,6 +1111,7 @@ function updateArrow(t) {
 
 // ---------------------------------------------------------------- camera
 const camPos = new THREE.Vector3(30, 20, 40), camLook = new THREE.Vector3();
+let camH = Math.PI / 2;
 function updateCamera(dt, t) {
   if (S.freeCam) return;
   if (S.mode === 'title') {
@@ -1105,18 +1119,25 @@ function updateCamera(dt, t) {
     camera.position.set(van.pos.x + Math.sin(a) * 11, 3.6 + Math.sin(t * .3) * .6, van.pos.z + Math.cos(a) * 11);
     camera.lookAt(van.pos.x, 1.6, van.pos.z); return;
   }
-  const f = fwd(), portrait = innerHeight > innerWidth;
-  let back = 12.5, up = 6, look = 4;
-  if (S.camMode === 1) { back = 7.5; up = 3.6; look = 6; }
+  const portrait = innerHeight > innerWidth;
+  // камера відстає по куту, як справжня «chase»-камера
+  let dh = van.h - camH; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+  camH += dh * Math.min(1, dt * (S.camMode === 1 ? 6 : 3.2));
+  const f = new THREE.Vector3(Math.sin(camH), 0, Math.cos(camH));
+  const kmh = Math.abs(van.speed) * 3.6;
+  let back = 11 + kmh * 0.03, up = 5.2, look = 4;
+  if (S.camMode === 1) { back = 6.5; up = 3.2; look = 7; }
   if (S.camMode === 2) { back = 4; up = 28; look = 0; }
   if (portrait) { back *= 1.3; up *= 1.45; }
   if (S.mode === 'modal' || S.invite) { back = 9; up = 4; }
   const desired = tmp.copy(van.pos).addScaledVector(f, -back).setY(up);
   if (S.mode === 'modal' || S.invite) desired.addScaledVector(rightV(), 6);
-  camPos.lerp(desired, 1 - Math.exp(-dt * 4));
+  camPos.lerp(desired, 1 - Math.exp(-dt * 6));
   camera.position.copy(camPos);
-  camLook.lerp(new THREE.Vector3(van.pos.x + f.x * look, 1.4, van.pos.z + f.z * look), 1 - Math.exp(-dt * 6));
+  camLook.lerp(new THREE.Vector3(van.pos.x + f.x * look, 1.5, van.pos.z + f.z * look), 1 - Math.exp(-dt * 8));
   camera.lookAt(camLook);
+  const fov = (portrait ? 74 : 60) + Math.min(12, kmh * 0.12);
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
 }
 
 // ---------------------------------------------------------------- main loop
@@ -1134,7 +1155,7 @@ function loop() {
     if (S.washT <= 0) { S.mode = 'drive'; van.dirt = 0; sfx.good(); toast('✨ Бус сяє! Клієнти довірятимуть більше'); }
   }
   if (S.mode !== 'summary') {
-    if (S.mode === 'drive' || S.mode === 'title' || S.mode === 'wash') updateVan(S.mode === 'drive' ? dt : 0.0001);
+    if (S.mode === 'drive' || S.mode === 'title' || S.mode === 'wash') updateVan(S.mode === 'drive' ? dt : 0);
     if (S.mode !== 'modal') { updatePeds(dt, t); updateTraffic(dt); }
     if (S.mode === 'drive') { updateOrders(t); near = findNear(); }
   }
@@ -1167,9 +1188,15 @@ function loop() {
   updateCamera(dt, t);
   sun.position.set(van.pos.x + 40, 70, van.pos.z + 25); sun.target.position.copy(van.pos);
   if ((hudT -= dt) <= 0 && S.mode !== 'title') { hudT = 0.2; updateHUD(); drawMinimap(); }
+  if (S.mode !== 'title') $('spd').textContent = Math.round(Math.abs(van.speed) * 3.6);
   renderer.render(scene, camera);
 }
 loop();
 
 // для автотестів
 window.__game = { S, van, peds, openCheck, flag, camera };
+}
+
+new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
+  MODELS = g.scene; boot();
+}, e => { document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;bottom:0;left:0;color:red">' + e + '</pre>'); });
