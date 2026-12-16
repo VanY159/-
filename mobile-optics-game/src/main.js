@@ -1359,7 +1359,7 @@ function renderMenu(soft) {
       <b>Клавіатура:</b> W A S D / стрілки — їхати, Пробіл — ручник, E — запросити / помити, H — гучномовець, C — камера, M — звук, Esc — меню.<br>
       <b>Телефон:</b> кнопки на екрані; 📢 — гучномовець, РУЧ — ручник.</details></div>
     <div class="sec">${menuConfirm
-      ? `<div class="muted" style="margin:0 0 8px;font-weight:700;color:#b03a2e">Вийти в головне меню? ${NET.role === 'host' ? 'Гра закінчиться для всіх гравців.' : 'Прогрес дня не збережеться.'}</div><div class="opts"><button id="mNo">Залишитись</button><button id="mYes" class="danger">Так, вийти</button></div>`
+      ? `<div class="muted" style="margin:0 0 8px;font-weight:700;color:#b03a2e">Вийти в головне меню? ${NET.role === 'host' && rems().length ? 'Друзі гратимуть далі — хостом стане один із них.' : NET.role === 'host' ? 'Гра закінчиться.' : 'Прогрес дня не збережеться.'}</div><div class="opts"><button id="mNo">Залишитись</button><button id="mYes" class="danger">Так, вийти</button></div>`
       : '<div class="opts"><button id="mExit" class="danger" style="grid-column:1/-1">🏠 Головне меню</button></div>'}</div>`;
   const on = (id, f) => { const el = $(id); if (el) el.onclick = e => { e.stopPropagation(); f(); }; };
   on('mResume', closeMenu);
@@ -2610,7 +2610,7 @@ function copyInvite() {
 function coopTag() { if (menuOpen()) renderMenu(true); }
 function stateSnap() {
   return { rep: Math.round(S.rep * 10) / 10, task: S.task, team: S.team, race: S.race && { ...S.race, sc: undefined }, day: S.day, wx: S.wx, ev: S.ev, time: r2(S.time), money: S.money, checks: S.checks, sold: S.sold, delivered: S.delivered, reviews: S.reviews,
-    orders: S.orders.filter(o => o.state !== 'done').map(o => ({ id: o.id, name: o.name, total: o.total, state: o.state, readyAt: o.readyAt, x: o.x, z: o.z, owner: o.owner, on: o.on })) };
+    orders: S.orders.filter(o => o.state !== 'done').map(o => ({ id: o.id, i: o.i, j: o.j, name: o.name, total: o.total, state: o.state, readyAt: o.readyAt, x: o.x, z: o.z, owner: o.owner, on: o.on })) };
 }
 function applyState(st) {
   Object.assign(S, { time: st.time, money: st.money, checks: st.checks, sold: st.sold, delivered: st.delivered, reviews: st.reviews, orders: st.orders });
@@ -2698,6 +2698,62 @@ function hostLost() {
   $('summary').style.display = 'flex'; S.mode = 'summary';
   $('summary').innerHTML = `<div class="card"><div class="body"><div class="big">📡</div><h2 style="text-align:center">Зв’язок з хостом втрачено</h2><p style="text-align:center;font-weight:600">Можливо, він закрив гру або зник інтернет.</p><button class="primary" onclick="location.reload()">На головну</button></div></div>`;
 }
+// ---------------------------------------------------------------- передача хоста: гра триває, навіть коли хост вийшов
+// позиція пішохода на його маршруті навколо кварталу (обернене до rectPos)
+function pedS(p) {
+  const W = WALK, L = 2 * W, x = Math.max(-W, Math.min(W, p.g.position.x - p.cx)), z = Math.max(-W, Math.min(W, p.g.position.z - p.cz));
+  const d = [Math.abs(z + W), Math.abs(x - W), Math.abs(z - W), Math.abs(x + W)], side = d.indexOf(Math.min(...d));
+  return side * L + [x + W, z + W, W - x, W - z][side];
+}
+function becomeHost(ids) {
+  if (NET.role === 'host') return;
+  const was = NET.role; NET.role = 'host'; NET.wait = false; NET.open = true; NET.lost = false; NET.host = NET.me;
+  // номери гравців — ті, що вони вже мають
+  NET.nums = {}; const used = new Set([NET.n]);
+  for (const id of ids) { const r = NET.remotes[id]; if (r && !used.has(r.n)) { NET.nums[id] = r.n; used.add(r.n); } }
+  for (const id of ids) if (!NET.nums[id]) for (let k = 2; k <= MAX_PLAYERS; k++) if (!used.has(k)) { NET.nums[id] = k; used.add(k); break; }
+  for (const id of Object.keys(NET.remotes)) if (!ids.includes(id)) remoteLeft(id, true);
+  if (was !== 'guest' || S.mode === 'title') { coopTag(); return; }
+  // кінець дня: новий день тепер починає цей гравець
+  const wt = [...document.querySelectorAll('#summary p')].find(e => /Чекаємо, поки хост/.test(e.textContent));
+  S.lastDone = S.delivered >= dayGoal(S.day);
+  if (wt) { const b = document.createElement('button'); b.className = 'primary'; b.textContent = `День ${S.day + (S.lastDone ? 1 : 0)} ☀️`; b.onclick = () => { newDay(); netSend({ t: 'newday', st: stateSnap() }); }; wt.replaceWith(b); }
+  // світ, який досі повторювали за хостом, тепер рахуємо самі
+  for (const p of peds) {
+    p.inviteT = 0; p.dodge = 0; if (!(p.cool > 0)) p.cool = 0;
+    if (p.g.visible) { p.s = pedS(p); p.state = 'walk'; p.target = null; } else { p.state = 'inVan'; p.target = 'mig'; }
+    if (p.flagged && p.state === 'walk') {
+      const nm = p.cust && p.cust.name; p.cust = newCustomer(p.ctype || 'normal'); if (nm) p.cust.name = nm;
+      if (p.cust.type === 'biz') p.cust.until = S.time + 55;
+      pedLook(p, p.cust.type);
+    } else if (!p.flagged) p.cust = null;
+  }
+  for (const c of traffic) {
+    const h = c.g.rotation.y;
+    c.dir = c.vert ? (Math.cos(h) >= 0 ? 1 : -1) : (Math.sin(h) >= 0 ? 1 : -1);
+    c.t = c.vert ? c.g.position.z : c.g.position.x; c.cur = c.sp; c.stun = 0;
+  }
+  for (const o of S.orders) {
+    S.orderId = Math.max(S.orderId, o.id | 0);
+    const mk = NET.markers[o.id];
+    if (o.state === 'ready') { o.marker = mk || deliveryMarker(o.x, o.z, ownerOk(o, NET.me)); o.mk = o.marker.userData.mine; delete NET.markers[o.id]; }
+  }
+  for (const id in NET.markers) { scene.remove(NET.markers[id]); delete NET.markers[id]; }
+  if (S.invite && S.invite.pid != null) { const p = peds[S.invite.pid]; if (p && S.mode === 'drive') { S.invite = null; van.locked = false; } }
+  // клієнт, якого саме перевіряв хтось, хто теж зник, — повертається на вулицю
+  setTimeout(() => { for (const p of peds) if (p.target === 'mig' && p.state === 'inVan') { p.state = 'leave'; p.g.visible = true; flag(p, false); } }, 120000);
+  NET.ts = 0; NET.tw = 0;
+  toast('👑 Хост вийшов — тепер гру ведеш ти. Грайте далі!', 'neterr', 5); sfx.good();
+  coopTag();
+}
+// колишній хост повернувся, а гру вже веде інший — приєднуємось до нього гостем
+function becomeGuest() {
+  if (NET.role !== 'host') return;
+  NET.role = 'guest'; NET.wait = true; NET.open = true; NET.nums = {};
+  for (const o of S.orders) if (o.marker) { scene.remove(o.marker); o.marker = null; }
+  if (S.mode !== 'title') toast('👥 Поки тебе не було, гру вів інший гравець — повертаємось до нього', 'neterr', 5);
+  coopTag();
+}
 function onNet(m) {
   switch (m.t) {
     case 'welcome':
@@ -2756,7 +2812,7 @@ function wsSend(m) {
 }
 function wsConnect() {
   clearTimeout(WS.timer);
-  let s; try { s = new WebSocket(RELAY + NET.code + '?role=' + NET.role + '&id=' + NET.me); } catch (e) { wsDropped(); return; }
+  let s; try { s = new WebSocket(RELAY + NET.code + '?role=' + NET.role + '&id=' + NET.me + (S.mode !== 'title' ? '&mid=1' : '')); } catch (e) { wsDropped(); return; }
   WS.s = s;
   s.onopen = () => {
     WS.retry = 0;
@@ -2773,10 +2829,13 @@ function wsConnect() {
     switch (m.t) {
       case '_join': if (NET.role === 'host' && m.id) hostJoin(m.id); return;
       case '_left':
-        if (m.role === 'host') { if (NET.role === 'guest' && NET.open) { NET.open = false; NET.wait = true; toast('📡 Хост зник зі зв’язку — чекаємо…', 'neterr', 20); setTimeout(() => { if (NET.wait) hostLost(); }, 60000); } }
+        if (m.role === 'host') { if (m.id) remoteLeft(m.id); if (NET.role === 'guest' && NET.open) { NET.open = false; NET.wait = true; toast('📡 Хост вийшов — передаємо гру іншому гравцю…', 'neterr', 6); setTimeout(() => { if (NET.wait) hostLost(); }, 60000); } }
         else if (m.id) { if (NET.role === 'host') hostDrop(m.id); else remoteLeft(m.id); }
         return;
       case '_host': if (NET.role === 'guest' && NET.wait) { NET.wait = false; } return;
+      case '_promote': becomeHost(Array.isArray(m.ids) ? m.ids : []); return;
+      case '_newhost': if (NET.role === 'guest' && m.id && m.id !== NET.me) { NET.host = m.id; NET.wait = false; NET.open = true; const r = NET.remotes[m.id]; toast(`👑 Гру далі веде ${r ? r.name : 'інший гравець'}`, 'neterr', 4); coopTag(); } return;
+      case '_asguest': becomeGuest(); return;
       case 'nohost': WS.nohost = true; return;
       case 'full_room': if (S.mode === 'title') { netStatus(`У цій грі вже ${MAX_PLAYERS} гравців`, true); netQuit(); } return;
     }
@@ -2950,7 +3009,7 @@ function guestWorld(dt, t) {
     let dh = d[2] - p.g.rotation.y; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); p.g.rotation.y += dh * k;
     const fl = !!(d[3] & 1);
     p.flagged = fl; p.bub.visible = fl; p.state = d[3] & 2 ? 'walk' : 'busy'; p.g.visible = !!(d[3] & 4);
-    pedLook(p, fl ? CTYPE[d[5] | 0] || 'normal' : 'normal');
+    p.ctype = fl ? CTYPE[d[5] | 0] || 'normal' : 'normal'; pedLook(p, p.ctype);
     if (fl) { if (!p.cust) p.cust = { name: d[4] }; else p.cust.name = d[4]; p.bub.position.y = 2.75 + Math.sin(t * 3 + p.phase) * 0.15; }
     const moving = Math.hypot(p.g.position.x - ox, p.g.position.z - oz) > dt * 0.4;
     const sw = moving ? Math.sin(t * 7 * p.sp + p.phase) * 0.55 : 0;
