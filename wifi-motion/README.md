@@ -89,5 +89,6 @@ python3 wifi_motion.py --source esp32
 | Файл | Що робить |
 |---|---|
 | `wifi_motion.py` | читає сигнал, визначає рух, відкриває панель на порту 8765 |
+| `demo.html` | демо без Python: та сама панель із симуляцією прямо в браузері |
 | `dashboard.html` | панель: анімовані Wi-Fi хвилі, графіки, статус, журнал подій, звук |
 | `esp32/wifi_csi_motion/wifi_csi_motion.ino` | прошивка ESP32, що надсилає CSI по USB |
