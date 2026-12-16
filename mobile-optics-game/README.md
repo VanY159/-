@@ -26,3 +26,9 @@
 Увімкніть GitHub Pages для гілки з грою (Settings → Pages → Deploy from a branch → гілка, папка `/ (root)`),
 і гра буде за адресою `https://<користувач>.github.io/<репозиторій>/mobile-optics-game/index-public.html`.
 Кнопка «📋 Посилання для друга» дає посилання з кодом (`#join-КОД`) — другу лишається натиснути «Приєднатися».
+
+### Cloudflare Pages
+
+`node build.mjs` кладе публічну версію ще й у `site/index.html`, а `vyizna-optyka-cloudflare.zip` — той самий файл в архіві.
+- Без Git: Cloudflare → Workers & Pages → Create → Pages → **Upload assets** → перетягнути `vyizna-optyka-cloudflare.zip` → Deploy.
+- Через Git: Pages → **Connect to Git** → цей репозиторій і гілка, Build command — порожньо, Build output directory — `mobile-optics-game/site`.

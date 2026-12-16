@@ -4,7 +4,7 @@
 //                       (для посилання, що відкривається на iPhone; кооператив там іде через
 //                       кімнату сторінки claude.ai замість WebRTC).
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 
 const template = readFileSync('src/template.html', 'utf8');
 const PUBLIC_HTML = [
@@ -28,5 +28,6 @@ for (const pub of [false, true]) {
   html = html.replace('/*BUNDLE*/', () => js);
   const file = pub ? 'index-public.html' : 'index.html';
   writeFileSync(file, html);
+  if (pub) { mkdirSync('site', { recursive: true }); writeFileSync('site/index.html', html); }   // папка для Cloudflare Pages
   console.log(file, (html.length / 1024).toFixed(0), 'KB');
 }
