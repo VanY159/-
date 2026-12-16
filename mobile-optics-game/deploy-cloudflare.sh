@@ -10,7 +10,8 @@ node build.mjs
 TMP=$(mktemp -d)
 node -e "
 const h = require('fs').readFileSync('site/index.html', 'utf8');
-require('fs').writeFileSync(process.argv[1], 'const HTML = ' + JSON.stringify(h) + ';\n' + require('fs').readFileSync('relay/pages-worker.js', 'utf8'));
+const ic = n => require('fs').readFileSync('relay/icon-' + n + '.png').toString('base64');
+require('fs').writeFileSync(process.argv[1], 'const HTML = ' + JSON.stringify(h) + ';\nconst ICONS = ' + JSON.stringify({ 180: ic(180), 512: ic(512) }) + ';\n' + require('fs').readFileSync('relay/pages-worker.js', 'utf8'));
 " "$TMP/_worker.js"
 AUTH=()
 [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
