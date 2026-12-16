@@ -2470,7 +2470,7 @@ function updateVan(dt) {
     const ux = Math.max(Math.abs(vx), 0.5), sd = vx < 0 ? -1 : 1, st = van.steer * sd;
     const aF = Math.atan2(vy + A * w, ux) * sd - st, aR = Math.atan2(vy - Bb * w, ux) * sd;
     const tire = (al, cap, C) => -cap * Math.tanh(C * al / Math.max(cap, 1));
-    const kinF = hb ? 1 : Math.max(0, Math.min(1, (Math.abs(vx) - 1.2) / 3));   // на рушанні шини не «тормозять» вивернутими колесами
+    const kinF = vx < 0 ? 0 : hb ? 1 : Math.max(0, Math.min(1, (Math.abs(vx) - 1.2) / 3));   // на рушанні шини не «тормозять» вивернутими колесами
     const FyF = tire(aF, latF, 9.5 * FzF) * sd * kinF, FyR = tire(aR, latR, 11 * FzR) * sd * kinF;
     slipR = Math.abs(aR) * Math.abs(vx);
     const cs = Math.cos(van.steer), sn = Math.sin(van.steer);
@@ -2479,8 +2479,9 @@ function updateVan(dt) {
     ax = Fx / m;
     let nvx = vx + (Fx / m + w * vy) * h, nvy = vy + (Fy / m - w * vx) * h, nw = w + (A * (FyF * cs + FxF * sn) - Bb * FyR) / Iz * h;
     // на малій швидкості — проста кінематика (стабільно й без «тремтіння»)
-    const kin = Math.max(0, Math.min(1, (Math.abs(nvx) - 1.2) / 3));
-    if (kin < 1 && !hb) { const wk = nvx * Math.tan(van.steer) / PH.L; nw = nw * kin + wk * (1 - kin); nvy *= kin; }
+    // задній хід і мала швидкість — кінематика: куди вивернуте кермо, туди й іде бус
+    const kin = nvx < 0 ? 0 : Math.max(0, Math.min(1, (Math.abs(nvx) - 1.2) / 3));
+    if (kin < 1 && (!hb || nvx < 0)) { const wk = nvx * Math.tan(van.steer) / PH.L; nw = nw * kin + wk * (1 - kin); nvy *= kin; }
     if (Math.sign(nvx) !== Math.sign(vx) && vx !== 0 && !I.up && !I.down) nvx = 0;   // гальмо не розганяє назад
     // стабілізація: кутова швидкість не більша, ніж тримають шини (без ручника — бус не розвертає)
     const wMax = (mu * g * (hb ? 1.45 : 1.15)) / Math.max(Math.abs(nvx), 3) + (hb ? 0.3 : 0.15);
