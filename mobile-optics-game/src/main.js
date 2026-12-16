@@ -1218,16 +1218,25 @@ function updateCamera(dt, t) {
 // Хост веде «світ» (пішоходи, авто, час, гроші, замовлення), кожен гравець сам керує своїм бусом.
 const NET = { role: 'solo', open: false, peer: null, conn: null, code: '', remote: null, V2: null, markers: {}, tv: 0, tw: 0, ts: 0, snapPeds: null, snapCars: null };
 const r2 = v => Math.round(v * 100) / 100;
-function netSend(m) { if (!NET.open) return; if (PUB) { roomSend(m); return; } if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
+function netSend(m) { if (!NET.open) return; if (ROOM.r) { roomSend(m); return; } if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
 const r1 = v => Math.round(v * 10) / 10;
 function netToast(text, snd) { netSend({ t: 'toast', text, snd }); }
 function netStatus(t, err) { const el = $('netStatus'); el.innerHTML = t; el.style.color = err ? '#c0392b' : '#1f6f9f'; }
+// сторінка на claude.ai: там кооператив іде через кімнату сторінки, деінде — напряму (PeerJS), без акаунтів
+function inClaude() { return PUB && !!(window.claude && window.claude.use); }
+function inviteLink() { return location.href.split('#')[0] + '#join-' + NET.code; }
+function copyInvite() {
+  const link = inviteLink(), done = t => toast(t);
+  if (navigator.share && !inClaude()) { navigator.share({ title: 'Виїзна оптика — грай зі мною', text: 'Код гри: ' + NET.code, url: link }).catch(() => { }); return; }
+  (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => done('📋 Посилання скопійовано — надішли другу'), () => done('Код для друга: ' + NET.code));
+}
 function coopTag() {
   const el = $('coopTag'); if (NET.role === 'solo') { el.style.display = 'none'; return; }
   el.style.display = 'block';
   el.innerHTML = NET.role === 'host'
-    ? `👥 Код: <b>${NET.code}</b><br>${NET.remote ? '<span style="color:#1a7f3c">напарник у грі ✅</span>' : 'чекаємо напарника…'}`
+    ? `👥 Код: <b>${NET.code}</b><br>${NET.remote ? '<span style="color:#1a7f3c">напарник у грі ✅</span>' : 'чекаємо напарника…<br><button id="copyInv">📋 Посилання для друга</button>'}`
     : `👥 Кооператив<br>${NET.open ? '<span style="color:#1a7f3c">з’єднано ✅</span>' : '…'}`;
+  const b = $('copyInv'); if (b) b.onclick = e => { e.stopPropagation(); copyInvite(); };
 }
 function stateSnap() {
   return { time: r2(S.time), money: S.money, checks: S.checks, sold: S.sold, delivered: S.delivered, reviews: S.reviews,
@@ -1241,7 +1250,7 @@ function applyState(st) {
 }
 function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let k = 0; k < 5; k++) c += A[Math.floor(Math.random() * A.length)]; return c; }
 function hostGame() {
-  if (PUB) { roomHost(); return; }
+  if (inClaude()) { roomHost(); return; }
   NET.role = 'host'; NET.code = newCode(); netStatus('Підключаємось до сервера…');
   const peer = new Peer('mobopt-' + NET.code); NET.peer = peer;
   peer.on('open', () => { if (S.mode === 'title') startGame(); toast(`👥 Код гри: ${NET.code} — надішли його другу`); coopTag(); });
@@ -1262,7 +1271,7 @@ function hostGame() {
 function joinGame(code) {
   code = code.trim().toUpperCase(); if (code.length < 4) { netStatus('Введи код, який показав друг', true); return; }
   NET.role = 'guest'; NET.code = code; netStatus('З’єднуємось…');
-  if (PUB) { roomJoin(); return; }
+  if (inClaude()) { roomJoin(); return; }
   const peer = new Peer(); NET.peer = peer;
   peer.on('open', () => {
     const c = peer.connect('mobopt-' + code, { reliable: true }); NET.conn = c; c.on('open', () => { NET.open = true; });
@@ -1414,7 +1423,7 @@ async function roomJoin() {
 }
 function netTick(dt, t) {
   if (NET.role === 'solo') return;
-  if (PUB) roomFlush();
+  if (ROOM.r) roomFlush();
   // свій бус — 15 разів на секунду
   if ((NET.tv -= dt) <= 0 && S.mode !== 'title') {
     NET.tv = 1 / 15;
@@ -1472,7 +1481,8 @@ function guestWorld(dt, t) {
 $('btnHost').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') hostGame(); };
 $('btnJoin').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') joinGame($('joinCode').value); };
 $('joinCode').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('btnJoin').click(); });
-{ const m = /join[=-]([A-Za-z0-9]+)/.exec(location.hash); if (m) $('joinCode').value = m[1].toUpperCase(); }
+{ const m = /join[=-]([A-Za-z0-9]+)/.exec(location.hash); if (m) { $('joinCode').value = m[1].toUpperCase(); $('btnJoin').style.background = '#f5d33a'; $('btnJoin').style.color = '#1f2b36'; netStatus('Тебе запросили в гру — натисни «Приєднатися» 👇'); } }
+setTimeout(() => { const n = $('coopNote'); if (n && PUB && !inClaude()) n.textContent = 'Реєстрація не потрібна: створи гру й надішли другу код або посилання. Друг відкриває цю ж сторінку, вводить код і тисне «Приєднатися».'; }, 300);
 
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
