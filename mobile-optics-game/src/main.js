@@ -3,6 +3,18 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import MODELS_GLB from './assets/models.glb';
 import { Peer } from 'peerjs';
+// публічна збірка (посилання на claude.ai): без реальних контактів, кооператив через кімнату сторінки
+const PUB = __PUBLIC__;   // задається в build.mjs
+// ---------------------------------------------------------------- тексти бренду (публічна збірка — без реальних контактів)
+const B = __PUBLIC__ ? {
+  name: 'ВИЇЗНА ОПТИКА', sub: 'ОКУЛЯРИ ПРЯМО НА ВАШІЙ ВУЛИЦІ', ph1: 'ЗІР — ЦЕ ВАЖЛИВО', ph2: 'ПЕРЕВІРКА 0 ₴', web: 'гра · 3D',
+  items: ['ЇДЕМО ДО ВАС', 'ПЕРЕВІРЯЄМО ЗІР', 'ПІДБИРАЄМО ОКУЛЯРИ', 'РОБИМО ЗА 1 ДЕНЬ', 'ВІДДАЄМО В РУКИ'],
+  plate: 'ГРА 2026', sticker: 'ВИЇЗНА ОПТИКА', wash: 'ЧИСТО · 50 ₴',
+} : {
+  name: 'МОБІЛЬНА ОПТИКА', sub: 'ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', ph1: '096 038 22 55', ph2: '063 038 22 55', web: 'opticmobile.com.ua',
+  items: ['ПРИЇДЕМО ДО ВАС', 'ПЕРЕВІРИМО ЗІР', 'ПІДБЕРЕМО ОКУЛЯРИ', 'ВИГОТОВИМО ЗА 1 ДЕНЬ', 'ДОСТАВИМО В РУКИ'],
+  plate: 'BC 6850 PM', sticker: 'OPTICMOBILE.COM.UA', wash: 'SPRUT · 50 ₴',
+};
 
 // ============================================================
 //  МОБІЛЬНА ОПТИКА — 3D гра
@@ -116,16 +128,6 @@ let MODELS;
 function boot() {
 // ---------------------------------------------------------------- van textures
 const SIDE_W = 3.6, SIDE_H = 2.23;   // наклейка на борт: f від -2.65 до 0.95, u від 0.55 до 2.78
-// ---------------------------------------------------------------- тексти бренду (публічна збірка — без реальних контактів)
-const B = (typeof __PUBLIC__ !== 'undefined' && __PUBLIC__) ? {
-  name: 'ВИЇЗНА ОПТИКА', sub: 'ОКУЛЯРИ ПРЯМО НА ВАШІЙ ВУЛИЦІ', ph1: 'ЗІР — ЦЕ ВАЖЛИВО', ph2: 'ПЕРЕВІРКА 0 ₴', web: 'гра · 3D',
-  items: ['ЇДЕМО ДО ВАС', 'ПЕРЕВІРЯЄМО ЗІР', 'ПІДБИРАЄМО ОКУЛЯРИ', 'РОБИМО ЗА 1 ДЕНЬ', 'ВІДДАЄМО В РУКИ'],
-  plate: 'ГРА 2026', sticker: 'ВИЇЗНА ОПТИКА', wash: 'ЧИСТО · 50 ₴',
-} : {
-  name: 'МОБІЛЬНА ОПТИКА', sub: 'ПЕРША ВИЇЗНА ОПТИКА В УКРАЇНІ', ph1: '096 038 22 55', ph2: '063 038 22 55', web: 'opticmobile.com.ua',
-  items: ['ПРИЇДЕМО ДО ВАС', 'ПЕРЕВІРИМО ЗІР', 'ПІДБЕРЕМО ОКУЛЯРИ', 'ВИГОТОВИМО ЗА 1 ДЕНЬ', 'ДОСТАВИМО В РУКИ'],
-  plate: 'BC 6850 PM', sticker: 'OPTICMOBILE.COM.UA', wash: B.wash,
-};
 function sideTex(frontLeft) {
   const W = 1024, H = Math.round(W * SIDE_H / SIDE_W); const [c, g] = cv(W, H);
   const X = f => (frontLeft ? (0.95 - f) : (f + 2.65)) / SIDE_W * W, Y = u => (2.78 - u) / SIDE_H * H, R = m => m / SIDE_W * W;
@@ -1214,9 +1216,10 @@ function updateCamera(dt, t) {
 
 // ---------------------------------------------------------------- кооператив (WebRTC через PeerJS)
 // Хост веде «світ» (пішоходи, авто, час, гроші, замовлення), кожен гравець сам керує своїм бусом.
-const NET = { role: 'solo', peer: null, conn: null, code: '', remote: null, V2: null, markers: {}, tv: 0, tw: 0, ts: 0, snapPeds: null, snapCars: null };
+const NET = { role: 'solo', open: false, peer: null, conn: null, code: '', remote: null, V2: null, markers: {}, tv: 0, tw: 0, ts: 0, snapPeds: null, snapCars: null };
 const r2 = v => Math.round(v * 100) / 100;
-function netSend(m) { if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
+function netSend(m) { if (!NET.open) return; if (PUB) { roomSend(m); return; } if (NET.conn && NET.conn.open) try { NET.conn.send(m); } catch (e) { } }
+const r1 = v => Math.round(v * 10) / 10;
 function netToast(text, snd) { netSend({ t: 'toast', text, snd }); }
 function netStatus(t, err) { const el = $('netStatus'); el.innerHTML = t; el.style.color = err ? '#c0392b' : '#1f6f9f'; }
 function coopTag() {
@@ -1224,7 +1227,7 @@ function coopTag() {
   el.style.display = 'block';
   el.innerHTML = NET.role === 'host'
     ? `👥 Код: <b>${NET.code}</b><br>${NET.remote ? '<span style="color:#1a7f3c">напарник у грі ✅</span>' : 'чекаємо напарника…'}`
-    : `👥 Кооператив<br>${NET.conn && NET.conn.open ? '<span style="color:#1a7f3c">з’єднано ✅</span>' : '…'}`;
+    : `👥 Кооператив<br>${NET.open ? '<span style="color:#1a7f3c">з’єднано ✅</span>' : '…'}`;
 }
 function stateSnap() {
   return { time: r2(S.time), money: S.money, checks: S.checks, sold: S.sold, delivered: S.delivered, reviews: S.reviews,
@@ -1238,13 +1241,14 @@ function applyState(st) {
 }
 function newCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let k = 0; k < 5; k++) c += A[Math.floor(Math.random() * A.length)]; return c; }
 function hostGame() {
+  if (PUB) { roomHost(); return; }
   NET.role = 'host'; NET.code = newCode(); netStatus('Підключаємось до сервера…');
   const peer = new Peer('mobopt-' + NET.code); NET.peer = peer;
   peer.on('open', () => { if (S.mode === 'title') startGame(); toast(`👥 Код гри: ${NET.code} — надішли його другу`); coopTag(); });
   peer.on('connection', c => {
     if (NET.conn && NET.conn.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; }
     NET.conn = c;
-    c.on('open', () => { c.send({ t: 'welcome', st: stateSnap() }); sfx.good(); toast('👥 Напарник приєднався до зміни!'); coopTag(); });
+    c.on('open', () => { NET.open = true; c.send({ t: 'welcome', st: stateSnap() }); sfx.good(); toast('👥 Напарник приєднався до зміни!'); coopTag(); });
     c.on('data', onNet);
     c.on('close', partnerLeft); c.on('error', partnerLeft);
   });
@@ -1258,9 +1262,10 @@ function hostGame() {
 function joinGame(code) {
   code = code.trim().toUpperCase(); if (code.length < 4) { netStatus('Введи код, який показав друг', true); return; }
   NET.role = 'guest'; NET.code = code; netStatus('З’єднуємось…');
+  if (PUB) { roomJoin(); return; }
   const peer = new Peer(); NET.peer = peer;
   peer.on('open', () => {
-    const c = peer.connect('mobopt-' + code, { reliable: true }); NET.conn = c;
+    const c = peer.connect('mobopt-' + code, { reliable: true }); NET.conn = c; c.on('open', () => { NET.open = true; });
     c.on('data', onNet); c.on('close', hostLost); c.on('error', hostLost);
     setTimeout(() => { if (S.mode === 'title') { netStatus('Не вдалося з’єднатися. Перевір код і спробуй ще раз.', true); NET.role = 'solo'; } }, 15000);
   });
@@ -1270,13 +1275,13 @@ function joinGame(code) {
   });
 }
 function partnerLeft() {
-  if (!NET.conn) return;
-  NET.conn = null; NET.remote = null; if (NET.V2) NET.V2.grp.visible = false;
+  if (!NET.conn && !NET.open) return;
+  NET.conn = null; NET.open = false; NET.remote = null; if (NET.V2) NET.V2.grp.visible = false;
   for (const p of peds) if (p.target === 'remote' && (p.state === 'toVan' || p.state === 'inVan')) { p.state = 'leave'; p.g.visible = true; flag(p, false); }
   toast('👋 Напарник вийшов з гри'); coopTag();
 }
 function hostLost() {
-  if (NET.lost) return; NET.lost = true;
+  if (NET.lost) return; NET.lost = true; NET.open = false;
   if (S.mode === 'title') { netStatus('З’єднання розірвано', true); return; }
   $('summary').style.display = 'flex'; S.mode = 'summary';
   $('summary').innerHTML = `<div class="card"><div class="body"><div class="big">📡</div><h2 style="text-align:center">Зв’язок з напарником втрачено</h2><p style="text-align:center;font-weight:600">Можливо, він закрив гру або зник інтернет.</p><button class="primary" onclick="location.reload()">На головну</button></div></div>`;
@@ -1318,19 +1323,109 @@ function onNet(m) {
     case 'spend': S.money = Math.max(0, S.money - m.v); break;
   }
 }
+
+// ---------------------------------------------------------------- кооператив на сторінці claude.ai (можливість «room»)
+// WebRTC там заблоковано, тож гравці обмінюються даними через свою «присутність» у кімнаті сторінки:
+// кожен публікує останній стан свого буса (а хост — ще й світу) та чергу свіжих повідомлень із номерами.
+const ROOM = { api: null, r: null, me: '', partner: '', hostSeen: false, q: [], qid: 0, seen: 0, slots: {}, last: 0, offs: [] };
+const enc = new TextEncoder();
+function roomApi() {
+  if (ROOM.api) return Promise.resolve(ROOM.api);
+  const use = window.claude && window.claude.use;
+  if (!use) return Promise.resolve(null);
+  return Promise.race([window.claude.use('room'), new Promise(r => setTimeout(() => r(null), 25000))])
+    .then(a => (ROOM.api = a), () => null);
+}
+const ROOM_HELP = 'Кооператив працює, коли друга запрошено до цієї сторінки (Share → додати людину за e-mail) і ви обидва увійшли в claude.ai. Звичайне публічне посилання підходить лише для гри самому.';
+function roomSend(m) {
+  if (m.t === 'van' || m.t === 'world' || m.t === 'state') ROOM.slots[m.t] = m;
+  else ROOM.q.push([++ROOM.qid, Date.now(), m]);
+}
+function roomFlush(force) {
+  if (!ROOM.r) return;
+  const now = Date.now(); if (!force && now - ROOM.last < 66) return; ROOM.last = now;
+  ROOM.q = ROOM.q.filter(e => now - e[1] < 4000).slice(-12);
+  const sl = NET.open ? ROOM.slots : {};
+  const p = { role: NET.role, code: NET.code, to: ROOM.partner || null, v: sl.van || null, w: sl.world || null, s: sl.state || null, q: ROOM.q.map(e => [e[0], e[2]]) };
+  const size = () => enc.encode(JSON.stringify(p)).length;
+  if (size() > 4000) p.w = null;
+  while (size() > 4000 && p.q.length > 1) p.q.shift();
+  ROOM.r.presence(p).catch(() => { });
+}
+function roomRecv(peer) {
+  const pr = peer.presence || {};
+  if (pr.code !== NET.code) return;
+  if (NET.role === 'host') {
+    if (pr.role !== 'guest') return;
+    if (!ROOM.partner) {
+      ROOM.partner = peer.peer; ROOM.seen = 0; ROOM.q = []; NET.open = true;
+      netSend({ t: 'welcome', st: stateSnap() }); roomFlush(true);
+      sfx.good(); toast('👥 Напарник приєднався до зміни!'); coopTag();
+    }
+    if (peer.peer !== ROOM.partner) return;
+  } else {
+    if (pr.role !== 'host') return;
+    ROOM.hostSeen = true;
+    if (!pr.to) return;                                   // хост ще не прийняв нас
+    if (pr.to !== ROOM.me) { if (!ROOM.partner && S.mode === 'title') { netStatus('У цій грі вже двоє гравців', true); roomLeave(); } return; }
+    if (!ROOM.partner) { ROOM.partner = peer.peer; ROOM.seen = 0; NET.open = true; }
+    if (peer.peer !== ROOM.partner) return;
+  }
+  for (const e of pr.q || []) if (Array.isArray(e) && e[0] > ROOM.seen) { ROOM.seen = e[0]; if (e[1] && typeof e[1].t === 'string') onNet(e[1]); }
+  if (S.mode === 'title') return;
+  if (pr.v) onNet(pr.v);
+  if (NET.role === 'guest') { if (pr.w) onNet(pr.w); if (pr.s && S.mode !== 'summary') onNet(pr.s); }
+}
+async function roomEnter() {
+  const api = await roomApi();
+  if (!api) { netStatus('Кооператив тут недоступний. ' + ROOM_HELP, true); NET.role = 'solo'; return false; }
+  let r = api;
+  try { r = await api.join('vo-' + NET.code.toLowerCase()); } catch (e) {
+    if (e && (e.code === 'not_granted' || e.code === 'revoked')) { netStatus('Кооператив недоступний. ' + ROOM_HELP, true); NET.role = 'solo'; return false; }
+    r = api;                                              // без окремих кімнат — спільна кімната сторінки, фільтр за кодом
+  }
+  ROOM.r = r;
+  ROOM.offs.push(r.onPeers(ch => {
+    for (const p of ch.peers) if (p.sameTab) ROOM.me = p.peer;
+    for (const p of ch.joined.concat(ch.updated)) if (!p.sameTab) roomRecv(p);
+    for (const p of ch.left) if (ROOM.partner && p.peer === ROOM.partner) {
+      ROOM.partner = '';
+      if (NET.role === 'host') partnerLeft(); else hostLost();
+    }
+  }, e => { if (NET.role === 'guest' && S.mode !== 'title') hostLost(); else netStatus('Зв’язок перервано (' + e.code + ')', true); }));
+  roomFlush(true);
+  return true;
+}
+function roomLeave() { ROOM.offs.forEach(f => f()); ROOM.offs = []; if (ROOM.r && ROOM.r.leave) ROOM.r.leave().catch(() => { }); ROOM.r = null; NET.role = 'solo'; NET.open = false; }
+async function roomHost() {
+  NET.role = 'host'; NET.code = newCode(); netStatus('Відкриваємо кімнату…');
+  if (!(await roomEnter())) return;
+  if (S.mode === 'title') startGame();
+  toast(`👥 Код гри: ${NET.code} — надішли його другу`); coopTag();
+}
+async function roomJoin() {
+  if (!(await roomEnter())) return;
+  netStatus('Шукаємо гру ' + NET.code + '…');
+  setTimeout(() => {
+    if (S.mode !== 'title' || NET.role !== 'guest') return;
+    netStatus(ROOM.hostSeen ? 'Хост не відповідає. Спробуй ще раз.' : 'Гру з таким кодом не знайдено 🤷 Перевір код. ' + ROOM_HELP, true);
+    roomLeave();
+  }, 15000);
+}
 function netTick(dt, t) {
   if (NET.role === 'solo') return;
+  if (PUB) roomFlush();
   // свій бус — 15 разів на секунду
   if ((NET.tv -= dt) <= 0 && S.mode !== 'title') {
     NET.tv = 1 / 15;
     netSend({ t: 'van', x: r2(van.pos.x), z: r2(van.pos.z), h: r2(van.h), p: r2(van.pitch), r: r2(van.roll), st: r2(van.steer), s: r2(van.speed), d: r2(van.dirt) });
   }
-  if (NET.role === 'host' && NET.conn && NET.conn.open) {
+  if (NET.role === 'host' && NET.open) {
     if ((NET.tw -= dt) <= 0) {
       NET.tw = 0.1;
       netSend({ t: 'world',
-        p: peds.map(p => [r2(p.g.position.x), r2(p.g.position.z), r2(p.g.rotation.y), (p.flagged ? 1 : 0) | (p.state === 'walk' ? 2 : 0) | (p.g.visible ? 4 : 0), p.flagged && p.cust ? p.cust.name : 0]),
-        c: traffic.map(c => [r2(c.g.position.x), r2(c.g.position.z), r2(c.g.rotation.y)]) });
+        p: peds.map(p => [r1(p.g.position.x), r1(p.g.position.z), r2(p.g.rotation.y), (p.flagged ? 1 : 0) | (p.state === 'walk' ? 2 : 0) | (p.g.visible ? 4 : 0), p.flagged && p.cust ? p.cust.name : 0]),
+        c: traffic.map(c => [r1(c.g.position.x), r1(c.g.position.z), r2(c.g.rotation.y)]) });
     }
     if ((NET.ts -= dt) <= 0) { NET.ts = 0.25; netSend({ t: 'state', st: stateSnap() }); }
   }
@@ -1377,7 +1472,7 @@ function guestWorld(dt, t) {
 $('btnHost').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') hostGame(); };
 $('btnJoin').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') joinGame($('joinCode').value); };
 $('joinCode').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('btnJoin').click(); });
-{ const m = /join=([A-Za-z0-9]+)/.exec(location.hash); if (m) $('joinCode').value = m[1].toUpperCase(); }
+{ const m = /join[=-]([A-Za-z0-9]+)/.exec(location.hash); if (m) $('joinCode').value = m[1].toUpperCase(); }
 
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
@@ -1437,7 +1532,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { S, van, peds, openCheck, flag, camera, NET };
+window.__game = { S, van, peds, openCheck, flag, camera, NET, ROOM };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
