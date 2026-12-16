@@ -1343,6 +1343,7 @@ function renderMenu(soft) {
     <div class="sec"><details><summary>❓ Як грати</summary>
       Шукай людей з бульбашкою <b>?</b> — під’їдь і запроси на безкоштовну перевірку зору. Підбери лінзи, щоб людина прочитала таблицю, і запропонуй оправу.
       Готові окуляри (📦 на карті) довези в руки. Брудному бусу довіряють менше — заїжджай на автомийку 🚿.<br><br>
+      <b>Камера:</b> крути її пальцем (на ПК — мишкою) по вільному місцю екрана; коли їдеш, вона сама вертається за бус.<br>
       <b>Дні:</b> щодня план більший, а часу менше; клієнти частіше в далеких селах. Виконав план — переходиш на наступний день. Увечері вмикаються фари й ліхтарі.<br>
       <b>Погода:</b> ❄️ сніжок, ☀️ ясно, 🌧 мокрий сніг з дощем, 🧊 ожеледиця — на слизькому бус ковзає.<br>
       <b>Особливі клієнти:</b> 👵 бабуся ходить повільно, але приведе подруг; 💼 бізнесмен чекає лише 55 с і дає чайові; 🧒 дитина хоче тільки яскраву оправу; 📱 блогерка за ідеальну роботу приводить підписників.<br>
@@ -2546,6 +2547,23 @@ function updateArrow(t) {
 // ---------------------------------------------------------------- camera
 const camPos = new THREE.Vector3(30, 20, 40), camLook = new THREE.Vector3();
 let camH = Math.PI / 2;
+// камеру можна крутити пальцем або мишкою по вільному місцю екрана; в русі вона сама плавно вертається за бус
+const CAM = { yaw: 0, pitch: 0, id: null, x: 0, y: 0, rel: 0, drag: false };
+function camDrag(x, y) {
+  const k = 4.2 / Math.max(320, Math.min(innerWidth, innerHeight));
+  CAM.yaw -= (x - CAM.x) * k; CAM.pitch = Math.max(-0.3, Math.min(0.95, CAM.pitch + (y - CAM.y) * k * 0.7));
+  CAM.yaw = Math.atan2(Math.sin(CAM.yaw), Math.cos(CAM.yaw)); CAM.x = x; CAM.y = y;
+}
+const camOK = e => S.mode !== 'title' && !menuOpen() && e.target === renderer.domElement;
+renderer.domElement.addEventListener('touchstart', e => {
+  if (CAM.id !== null || !camOK(e)) return;
+  const t = e.changedTouches[0]; CAM.id = t.identifier; CAM.x = t.clientX; CAM.y = t.clientY; CAM.drag = true;
+}, { passive: true });
+document.addEventListener('touchmove', e => { if (CAM.id === null) return; for (const t of e.changedTouches) if (t.identifier === CAM.id) camDrag(t.clientX, t.clientY); }, { passive: true });
+for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, e => { for (const t of e.changedTouches) if (t.identifier === CAM.id) { CAM.id = null; CAM.drag = false; CAM.rel = performance.now(); } });
+renderer.domElement.addEventListener('mousedown', e => { if (!camOK(e) || e.button !== 0) return; CAM.drag = 'm'; CAM.x = e.clientX; CAM.y = e.clientY; e.preventDefault(); });
+addEventListener('mousemove', e => { if (CAM.drag === 'm') camDrag(e.clientX, e.clientY); });
+addEventListener('mouseup', () => { if (CAM.drag === 'm') { CAM.drag = false; CAM.rel = performance.now(); } });
 function updateCamera(dt, t) {
   if (S.freeCam) return;
   if (S.mode === 'title') {
@@ -2559,14 +2577,23 @@ function updateCamera(dt, t) {
   camH += dh * Math.min(1, dt * (S.camMode === 1 ? 6 : 3.2));
   const f = new THREE.Vector3(Math.sin(camH), 0, Math.cos(camH));
   const kmh = Math.abs(van.speed) * 3.6;
+  // ручний поворот: у русі за ~1 с після того, як відпустив палець, камера плавно вертається за бус
+  if (!CAM.drag && (Math.abs(van.speed) > 1.5 || S.mode !== 'drive') && performance.now() - CAM.rel > 900) { const k = Math.exp(-dt * 1.8); CAM.yaw *= k; CAM.pitch *= k; }
+  if (Math.abs(CAM.yaw) < 0.002 && Math.abs(CAM.pitch) < 0.002) CAM.yaw = CAM.pitch = 0;
+  const free = CAM.yaw !== 0 || CAM.pitch !== 0;
   let back = 11 + kmh * 0.03, up = 5.2, look = 4;
   if (S.camMode === 1) { back = 6.5; up = 3.2; look = 7; }
   if (S.camMode === 2) { back = 4; up = 28; look = 0; }
   if (portrait) { back *= 1.3; up *= 1.45; }
   if (S.mode === 'modal' || S.invite) { back = 9; up = 4; }
-  const desired = tmp.copy(van.pos).addScaledVector(f, -back).setY(up);
+  let desired;
+  if (free) {   // орбіта навколо буса
+    const a = camH + CAM.yaw, r = Math.hypot(back, up - 1.5), p0 = Math.atan2(up - 1.5, back), p = Math.max(0.05, Math.min(1.45, p0 + CAM.pitch));
+    desired = tmp.set(van.pos.x - Math.sin(a) * Math.cos(p) * r, 1.5 + Math.sin(p) * r, van.pos.z - Math.cos(a) * Math.cos(p) * r);
+    look *= Math.max(0, Math.cos(CAM.yaw));
+  } else desired = tmp.copy(van.pos).addScaledVector(f, -back).setY(up);
   if (S.mode === 'modal' || S.invite) desired.addScaledVector(rightV(), 6);
-  camPos.lerp(desired, 1 - Math.exp(-dt * 6));
+  camPos.lerp(desired, 1 - Math.exp(-dt * (CAM.drag ? 16 : 6)));
   camera.position.copy(camPos);
   if (S.shake > 0.01) { camera.position.x += (Math.random() - .5) * S.shake; camera.position.y += (Math.random() - .5) * S.shake; S.shake *= Math.exp(-dt * 7); }
   camLook.lerp(new THREE.Vector3(van.pos.x + f.x * look, 1.5, van.pos.z + f.z * look), 1 - Math.exp(-dt * 8));
