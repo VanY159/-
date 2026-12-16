@@ -1390,7 +1390,7 @@ function renderMenu(soft) {
     <div class="sec"><h3>Налаштування</h3><div class="opts">
       <button id="mSound">${muted ? '🔇 Звук вимкнено' : '🔊 Звук увімкнено'}</button>
       <button id="mCam">🎥 Камера: ${CAMS[S.camMode]}</button>
-      <button id="mFS" style="grid-column:1/-1">⛶ ${inFS() ? 'Вийти з повного екрана' : 'На весь екран'}</button></div>
+      ${isStandalone() ? '' : `<button id="mFS" style="grid-column:1/-1">⛶ ${inFS() ? 'Вийти з повного екрана' : 'На весь екран'}</button>`}</div>
       ${!canFS && !isStandalone() ? '<div class="muted">На iPhone: Поділитися ⬆️ → «На початковий екран» — гра відкриватиметься як застосунок, на весь екран, без панелей браузера.</div>' : ''}</div>
     <div class="sec"><details><summary>❓ Як грати</summary>
       Шукай людей з бульбашкою <b>?</b> — під’їдь і запроси на безкоштовну перевірку зору. Перевірка — 4 кроки, від кожного залежить <b>задоволеність</b> клієнта:
@@ -3248,6 +3248,29 @@ $('btnJoin').onclick = () => { if (NET.role === 'solo' && S.mode === 'title') { 
 $('joinCode').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('btnJoin').click(); });
 { const m = /join[=-]([A-Za-z0-9]+)/.exec(location.hash); if (m) { $('joinCode').value = m[1].toUpperCase(); $('btnJoin').style.background = '#f5d33a'; $('btnJoin').style.color = '#1f2b36'; netStatus('Тебе запросили в гру — натисни «Приєднатися» 👇'); } }
 setTimeout(() => { const n = $('coopNote'); if (n && PUB && !inClaude()) n.textContent = 'Реєстрація не потрібна: створи гру й надішли другу код або посилання. Друг відкриває цю ж сторінку, вводить код і тисне «Приєднатися».'; }, 300);
+
+// ---------------------------------------------------------------- окремий додаток (PWA): без адресного рядка, з іконкою на екрані
+// Гра живе на сервері (Cloudflare) — додаток просто відкриває її на весь екран; сервісний воркер дає запуск навіть без мережі.
+let installEv = null;
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installUI() {
+  const b = $('btnInstall'); if (!b) return;
+  b.style.display = !inClaude() && !isStandalone() && (installEv || isIOS || isTouch) ? 'block' : 'none';
+}
+if (!inClaude() && location.protocol === 'https:' && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; installUI(); });
+addEventListener('appinstalled', () => { installEv = null; installUI(); toast('📲 Гру встановлено — шукай іконку «Оптика» на екрані'); });
+$('btnInstall').onclick = () => {
+  if (installEv) { installEv.prompt(); installEv.userChoice.finally(() => { installEv = null; installUI(); }); return; }
+  modal.style.display = 'flex';
+  modal.innerHTML = `<div class="card"><div class="body"><div class="big">📲</div><h2 style="text-align:center;margin:0 0 10px">Гра як окремий додаток</h2>
+    ${isIOS ? `<p style="font-weight:600;line-height:1.6">На iPhone / iPad:<br>1. Відкрий цю сторінку в <b>Safari</b>.<br>2. Натисни <b>Поділитися</b> <span style="font-size:20px">⬆️</span> внизу екрана.<br>3. Обери <b>«На початковий екран»</b> і натисни <b>«Додати»</b>.<br><br>На екрані з’явиться іконка <b>«Оптика»</b> — гра відкриватиметься на весь екран, без адресного рядка.</p>`
+      : `<p style="font-weight:600;line-height:1.6">На Android (Chrome):<br>1. Натисни меню <b>⋮</b> угорі праворуч.<br>2. Обери <b>«Установити додаток»</b> або <b>«Додати на головний екран»</b>.<br><br>На комп’ютері (Chrome / Edge): значок <b>⊕ Установити</b> в адресному рядку.<br><br>Гра відкриватиметься окремим вікном на весь екран.</p>`}
+    <p class="muted" style="font-size:12px">Гра працює онлайн на сервері — оновлення приходять самі, нічого перевстановлювати не треба.</p>
+    <button class="primary" id="instOk">Зрозуміло</button></div></div>`;
+  $('instOk').onclick = () => { modal.style.display = 'none'; };
+};
+installUI();
 
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
