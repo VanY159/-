@@ -34,6 +34,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 #speedo{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 16px;text-align:center;min-width:92px}
 #speedo b{display:block;font-size:30px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}#speedo span{font-size:11px;font-weight:700;color:#5b6b78}
 .coop{margin-top:14px;background:#e8f4fb;border-radius:16px;padding:12px}
+.namerow{display:flex;align-items:center;gap:10px;margin-top:12px}
+.namerow label{font-weight:800;white-space:nowrap}
+.namerow input{flex:1;min-width:0;font:inherit;font-size:16px;font-weight:700;padding:10px 12px;border:2px solid #cfe3f1;border-radius:12px;background:#fff;color:#1f2b36}
+.namerow input:focus{outline:none;border-color:#5cb3e6}
 .coop-note{margin-top:8px;font-size:12px;line-height:1.4;color:#4a5560}
 .coop-h{font-weight:900;font-size:14px;margin-bottom:8px;color:#1f6f9f}
 button.sec{display:block;width:100%;border:none;border-radius:12px;padding:11px;font-size:15px;font-weight:800;background:#5cb3e6;color:#fff;cursor:pointer;box-shadow:0 3px 0 #2f8fcf}
@@ -162,6 +166,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
         <div><b>C</b> — камера, <b>M</b> — звук. На телефоні — кнопки на екрані.</div>
         <div style="margin-top:6px">👀 Люди з бульбашкою <b style="background:#5cb3e6;color:#fff;border-color:#2f8fcf">?</b> хочуть перевірити зір. Калюжі на сільських дорогах бруднять бус — брудному бусу менше довіряють, тож заїжджай на автомийку.</div>
       </div>
+      <div class="namerow"><label for="pName">👤 Твоє ім’я</label><input id="pName" maxlength="14" placeholder="Напр. Оля" autocomplete="nickname" enterkeyhint="done"></div>
       <button class="primary" id="btnStart">Грати самому 🚐</button>
       <div class="coop">
         <div class="coop-h">👥 Кооператив — удвох на двох бусах</div>
