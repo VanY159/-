@@ -1347,6 +1347,7 @@ function renderMenu(soft) {
       <b>Особливі клієнти:</b> 👵 бабуся ходить повільно, але приведе подруг; 💼 бізнесмен чекає лише 55 с і дає чайові; 🧒 дитина хоче тільки яскраву оправу; 📱 блогерка за ідеальну роботу приводить підписників.<br>
       <b>Події:</b> 🎪 ярмарок з натовпом клієнтів, 🚧 ремонт дороги, 🚜 повільний трактор.<br>
       <b>Гараж:</b> заробіток іде в гаманець — купуй двигун, шини, гучномовець і авторефрактометр.<br>
+      <b>Мапа 🗺:</b> торкнись мінімапи — відкриється велика мапа з назвами місць і сіл. Торкнись на ній будь-де — поставиш точку 📍 (стрілка над бусом веде туди, друзі теж її бачать). Жовтим підсвічено квартали, де зараз багато клієнтів.<br>
       <b>Пальне:</b> бак витрачається в дорозі — заправляйся на АЗС ⛽ (на далекі села плануй маршрут).<br>
       <b>Завдання міста 📋:</b> встигни до вказаної години перевірити зір людям у потрібному місці — місто заплатить.<br>
       <b>Репутація 🏙:</b> вище репутація — більше клієнтів.<br>
@@ -1396,6 +1397,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC') S.camMode = (S.camMode + 1) % 3;
   if (e.code === 'KeyF') toggleFullscreen();
   if (e.code === 'KeyN') toggleBigMap($('bigmap').style.display !== 'flex');
+  if (e.code === 'Escape' && $('bigmap').style.display === 'flex') toggleBigMap(false);
   if (e.code === 'KeyM') { muted = !muted; toast(muted ? '🔇 Звук вимкнено' : '🔊 Звук увімкнено'); }
   const dn = /^Digit([1-5])$/.exec(e.code); if (dn && NET.role !== 'solo') emote(EMO[dn[1] - 1]);
 });
@@ -2080,31 +2082,105 @@ for (const c of colliders) if (c.r && c.r > 0.5) { mbG.beginPath(); mbG.arc(w2m(
 mbG.fillStyle = 'rgba(207,232,245,.9)';
 for (const z of iceZones) { mbG.beginPath(); mbG.arc(w2m(z.x), w2m(z.z), z.r / WORLD * MB, 0, 7); mbG.fill(); }
 const PLACE_IC = { hq: '👓', wash: '🚿', square: '🎄', park: '⛸️', park2: '🌳', stadium: '⚽', church: '⛪', school: '🏫', market: '🧺', gas: '⛽', hospital: '🏥', factory: '🏭', farm: '🐄', lake: '🎣', forest: '🌲', mill: '🌾' };
+// підписи: назви місць, сіл; жовтим — квартали, де зараз багато клієнтів; 📍 — точки гравців
+const VILL = { n: 'с. Вишневе', s: 'с. Березівка', w: 'с. Заріччя', e: 'с. Соснівка' };
+const MAP_NAME = { square: 'Площа', park: 'Ковзанка', park2: 'Сквер' };
+const villName = (i, j) => j === 0 ? VILL.n : j === N - 1 ? VILL.s : i === 0 ? VILL.w : VILL.e;
+function mapLabel(g, t, x, y, fs, col = '#1f2b36') {
+  g.font = `800 ${fs}px ${FONT}`; g.lineJoin = 'round'; g.lineWidth = Math.max(3, fs / 3.5); g.strokeStyle = 'rgba(255,255,255,.93)';
+  g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y);
+}
+function hotBlocks() {
+  const h = {};
+  for (const p of peds) if (p.flagged && p.state === 'walk') {
+    const i = Math.floor((p.g.position.x + HALF) / CELL), j = Math.floor((p.g.position.z + HALF) / CELL);
+    if (i < 0 || j < 0 || i >= N || j >= N) continue; const key = i + ',' + j; h[key] = (h[key] || 0) + 1;
+  }
+  return h;
+}
 function drawMap(g, size, cx, cz, span, big) {
   const k = size / span, X = x => (x - cx) * k + size / 2, Z = z => (z - cz) * k + size / 2;
   g.fillStyle = '#d5dad3'; g.fillRect(0, 0, size, size);
   const sx = w2m(cx - span / 2), sz = w2m(cz - span / 2), sw = span / WORLD * MB;
   g.drawImage(mbC, sx, sz, sw, sw, 0, 0, size, size);
   g.textAlign = 'center'; g.textBaseline = 'middle';
+  // гарячі квартали
+  const hot = hotBlocks(), pulse = 0.85 + 0.15 * Math.sin(performance.now() / 260);
+  for (const key in hot) {
+    const n = hot[key]; if (n < 2) continue;
+    const [i, j] = key.split(',').map(Number), x0 = X(blockC(i) - CELL / 2 + 2), z0 = Z(blockC(j) - CELL / 2 + 2), w = (CELL - 4) * k;
+    g.fillStyle = `rgba(255,212,0,${Math.min(0.6, 0.18 + 0.1 * n) * pulse})`; g.fillRect(x0, z0, w, w);
+    g.strokeStyle = '#f5b400'; g.lineWidth = big ? 4 : 3; g.strokeRect(x0, z0, w, w);
+    if (big) mapLabel(g, `🔥${n}`, x0 + w - 18, z0 + w - 12, 14, '#8a5a00');
+  }
   const ic = big ? 30 : 20;
+  // села
+  if (big) {
+    mapLabel(g, VILL.n, X(0), Z(blockC(0)) - 2, 20, '#6b4a2b'); mapLabel(g, VILL.s, X(0), Z(blockC(N - 1)) - 2, 20, '#6b4a2b');
+    g.save(); g.translate(X(blockC(0)), Z(0)); g.rotate(-Math.PI / 2); mapLabel(g, VILL.w, 0, 0, 20, '#6b4a2b'); g.restore();
+    g.save(); g.translate(X(blockC(N - 1)), Z(0)); g.rotate(Math.PI / 2); mapLabel(g, VILL.e, 0, 0, 20, '#6b4a2b'); g.restore();
+  } else for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (kindOf(i, j) === 'village') {
+    const x = X(blockC(i)), z = Z(blockC(j)); if (x < -60 || z < -20 || x > size + 60 || z > size + 20) continue;
+    mapLabel(g, villName(i, j), x, z, 14, '#6b4a2b');
+  }
   for (const key in KIND) {
     const [i, j] = key.split(',').map(Number), kk = KIND[key];
     g.font = `${ic}px sans-serif`; g.fillText(PLACE_IC[kk], X(blockC(i)), Z(blockC(j)));
-    if (big) { g.font = `800 15px ${FONT}`; g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText(PLACES[kk], X(blockC(i)), Z(blockC(j)) + 26); g.fillStyle = '#1f2b36'; g.fillText(PLACES[kk], X(blockC(i)), Z(blockC(j)) + 26); }
+    mapLabel(g, MAP_NAME[kk] || PLACES[kk], X(blockC(i)), Z(blockC(j)) + (big ? 26 : 20), big ? 15 : 14);
   }
   if (S.ev && EV.g) {
     const ev = S.ev, ex = ev.k === 'tractor' ? EV.g.position.x : ev.x, ez = ev.k === 'tractor' ? EV.g.position.z : ev.z;
     if (ev.k === 'road') { g.strokeStyle = '#e0453a'; g.lineWidth = big ? 7 : 5; g.beginPath(); if (ev.vert) { g.moveTo(X(ex - 6), Z(ez)); g.lineTo(X(ex + 6), Z(ez)); } else { g.moveTo(X(ex), Z(ez - 6)); g.lineTo(X(ex), Z(ez + 6)); } g.stroke(); }
     g.font = `${ic + 4}px sans-serif`; g.fillText({ fair: '🎪', road: '🚧', tractor: '🚜' }[ev.k], X(ex), Z(ez) - (ev.k === 'road' ? 14 : 0));
+    if (big) mapLabel(g, { fair: 'Ярмарок', road: 'Ремонт дороги', tractor: 'Трактор' }[ev.k], X(ex), Z(ez) + 22, 14, '#b03a2e');
   }
-  if (S.task) { g.font = `${ic + 10}px sans-serif`; g.fillText('📋', X(S.task.x), Z(S.task.z) - (big ? 30 : 0)); }
+  if (S.task) { g.font = `${ic + 10}px sans-serif`; g.fillText('📋', X(S.task.x), Z(S.task.z) - (big ? 30 : 0)); if (big) mapLabel(g, 'Завдання', X(S.task.x), Z(S.task.z) - 56, 14, '#1f6f9f'); }
   if (S.race && S.race.k === 'point') { g.font = `${ic + 10}px sans-serif`; g.fillText('🏁', X(S.race.x), Z(S.race.z)); }
   const pr = big ? 7 : 6;
   for (const p of peds) if (p.flagged) { g.fillStyle = p.cust && p.cust.type && p.cust.type !== 'normal' ? '#d0679c' : '#2f8fcf'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X(p.g.position.x), Z(p.g.position.z), pr, 0, 7); g.fill(); g.stroke(); }
   for (const o of S.orders) if (o.state === 'ready') { g.fillStyle = ownerOk(o, NET.me) ? '#f0b400' : PCOL[((o.on || 1) - 1) % 8] + '99'; g.strokeStyle = '#000'; g.lineWidth = 2; g.fillRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); g.strokeRect(X(o.x) - pr - 1, Z(o.z) - pr - 1, pr * 2 + 2, pr * 2 + 2); }
+  // точки 📍 (свої й друзів); своя за краєм мінімапи — на краю
+  const pin = (x, z, col, name) => {
+    let px = X(x), pz = Z(z); const edge = !big && (px < 14 || pz < 24 || px > size - 14 || pz > size - 8);
+    px = Math.max(14, Math.min(size - 14, px)); pz = Math.max(24, Math.min(size - 8, pz));
+    g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, big ? 11 : 9, 0, 7); g.fill(); g.stroke();
+    g.font = `${big ? 30 : 24}px sans-serif`; g.textBaseline = 'alphabetic'; g.fillText('📍', px, pz - 2); g.textBaseline = 'middle';
+    if (big && name) mapLabel(g, name, px, pz + 22, 14, '#1f2b36');
+    if (edge) { g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(px, pz, 14, 0, 7); g.stroke(); }
+  };
+  for (const r of rems()) if (r.wp) pin(r.wp[0], r.wp[1], r.col, r.name);
+  if (WP.me) pin(WP.me.x, WP.me.z, '#a066d3', big ? 'Твоя точка' : '');
   const arrowAt = (x, z, h, col, line) => { g.save(); g.translate(X(x), Z(z)); g.rotate(-h + Math.PI); g.fillStyle = col; g.strokeStyle = line; g.lineWidth = 2.5; const a = big ? 1.4 : 1.2; g.beginPath(); g.moveTo(0, -11 * a); g.lineTo(8 * a, 9 * a); g.lineTo(-8 * a, 9 * a); g.closePath(); g.fill(); g.stroke(); g.restore(); };
   for (const r of remVis()) arrowAt(r.V.grp.position.x, r.V.grp.position.z, r.V.grp.rotation.y, r.col, '#1f2b36');
   arrowAt(van.pos.x, van.pos.z, van.h, VCOL[MYCOL][0], '#fff');
+}
+// ---------------------------------------------------------------- точка на мапі 📍 (торкнись великої мапи)
+const WP = { me: null, g: null, rem: {} };
+function wpMarker(col) {
+  const g = new THREE.Group();
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 50, 16, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 25; g.add(beam);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.1, 32), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; g.add(ring);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: emoTex('📍'), depthTest: false })); sp.scale.set(2.4, 2.4, 1); sp.position.y = 5; g.add(sp);
+  scene.add(g); return g;
+}
+function setWP(p) {
+  if (WP.g) { scene.remove(WP.g); WP.g = null; }
+  WP.me = p;
+  if (p) { WP.g = wpMarker('#a066d3'); WP.g.position.set(p.x, 0, p.z); sfx.click(); toast('📍 Точку поставлено — стрілка над бусом веде туди'); }
+  $('bmClear').style.display = p ? 'inline-block' : 'none';
+  drawMinimap();
+}
+function updateWaypoints(t) {
+  for (const g of [WP.g, ...Object.values(WP.rem)]) if (g) { g.children[2].position.y = 5 + Math.sin(t * 3) * 0.3; g.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.08); }
+  if (WP.me && S.mode === 'drive' && Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z) < 9) { setWP(null); sfx.good(); toast('📍 Ти на місці!'); }
+  const live = {};
+  for (const r of rems()) if (r.wp) {
+    live[r.id] = 1; let g = WP.rem[r.id];
+    if (!g || g.userData.col !== r.col) { if (g) scene.remove(g); g = WP.rem[r.id] = wpMarker(r.col); g.userData.col = r.col; }
+    g.position.set(r.wp[0], 0, r.wp[1]);
+  }
+  for (const id in WP.rem) if (!live[id]) { scene.remove(WP.rem[id]); delete WP.rem[id]; }
 }
 const MINI_SPAN = 190;
 function drawMinimap() {
@@ -2112,9 +2188,18 @@ function drawMinimap() {
   mg.fillStyle = 'rgba(31,43,54,.75)'; mg.font = `800 17px ${FONT}`; mg.textAlign = 'right'; mg.textBaseline = 'alphabetic'; mg.fillText('🔍', mm.width - 8, mm.height - 8);
   if ($('bigmap').style.display === 'flex') drawMap($('bigC').getContext('2d'), $('bigC').width, 0, 0, WORLD, true);
 }
-function toggleBigMap(on) { $('bigmap').style.display = on ? 'flex' : 'none'; if (on) drawMinimap(); }
+function toggleBigMap(on) { $('bigmap').style.display = on ? 'flex' : 'none'; $('bmClear').style.display = WP.me ? 'inline-block' : 'none'; if (on) drawMinimap(); }
 tap(mm, () => toggleBigMap(true));
-tap($('bigmap'), () => toggleBigMap(false));
+tap($('bigmap'), e => { if (e.target === $('bigmap')) toggleBigMap(false); });
+tap($('bmClose'), () => toggleBigMap(false));
+tap($('bmClear'), () => { setWP(null); toast('📍 Точку прибрано'); });
+tap($('bigC'), e => {
+  const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e, c = $('bigC'), r = c.getBoundingClientRect(), size = c.width, k = size / WORLD;
+  const x = ((t.clientX - r.left) / r.width * size - size / 2) / k, z = ((t.clientY - r.top) / r.height * size - size / 2) / k;
+  if (WP.me && Math.hypot(x - WP.me.x, z - WP.me.z) < 14) { setWP(null); toast('📍 Точку прибрано'); return; }
+  if (Math.abs(x) > EDGE || Math.abs(z) > EDGE || S.mode === 'title') return;
+  setWP({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 });
+});
 
 // ---------------------------------------------------------------- update loops
 const tmp = new THREE.Vector3();
@@ -2411,6 +2496,7 @@ function updateOrders(t) {
 function updateArrow(t) {
   let target = null, best = 1e9;
   if (van.fuel < 0.15 && gasZone) { target = [gasZone.cx, gasZone.cz, '#e0453a']; best = Math.hypot(van.pos.x - gasZone.cx, van.pos.z - gasZone.cz); }
+  if (!target && WP.me) { target = [WP.me.x, WP.me.z, '#a066d3']; best = Math.hypot(van.pos.x - WP.me.x, van.pos.z - WP.me.z); }
   if (!target) for (const o of S.orders) if (o.state === 'ready' && ownerOk(o, NET.me)) { const d = Math.hypot(van.pos.x - o.x, van.pos.z - o.z); if (d < best) { best = d; target = [o.x, o.z, '#f5d33a']; } }
   if (!target) for (const p of peds) if (p.flagged && p.state === 'walk') { const d = p.g.position.distanceTo(van.pos); if (d < best) { best = d; target = [p.g.position.x, p.g.position.z, '#5cb3e6']; } }
   if (!target && van.dirt > 0.6 && washZone) { target = [washZone.cx, washZone.cz, '#7fa6c4']; best = Math.hypot(van.pos.x - washZone.cx, van.pos.z - washZone.cz); }
@@ -2562,6 +2648,9 @@ function remoteUpdate(id, d) {
   r.name = cleanName(d.nm) || `Гравець ${r.n}`;
   if (!r.V) r.V = remoteVan(r);
   paintVan(r.V, d.c | 0, d.k | 0);
+  const w = Array.isArray(d.w) && d.w.length === 2 && isFinite(d.w[0]) && isFinite(d.w[1]) ? [+d.w[0], +d.w[1]] : null;
+  if (w && (!r.wp || r.wp[0] !== w[0] || r.wp[1] !== w[1]) && !first && S.mode !== 'title') { toast(`📍 ${r.name} ставить точку на мапі`, 'wp' + id, 3); tone(988, .08, 'sine', .07); }
+  r.wp = w;
   const key = r.n + '|' + r.name;
   if (r.V.key !== key) { r.V.key = key; if (r.V.tag.material.map) r.V.tag.material.map.dispose(); r.V.tag.material.map = tagTex(r.n, r.name); r.V.tag.material.needsUpdate = true; }
   if (first) { coopTag(); if (S.mode !== 'title') { toast(`👥 ${r.name} у грі!`); sfx.good(); } }
@@ -2787,7 +2876,7 @@ function netTick(dt, t) {
   // свій бус — 15 разів на секунду
   if ((NET.tv -= dt) <= 0 && S.mode !== 'title' && NET.open) {
     NET.tv = 1 / 15;
-    netSend({ t: 'van', n: NET.n, nm: myName(), c: MYCOL, k: MYSTK, x: r2(van.pos.x), z: r2(van.pos.z), h: r2(van.h), p: r2(van.pitch), r: r2(van.roll), st: r2(van.steer), s: r2(van.speed), d: r2(van.dirt) });
+    netSend({ t: 'van', n: NET.n, nm: myName(), c: MYCOL, k: MYSTK, w: WP.me ? [r1(WP.me.x), r1(WP.me.z)] : 0, x: r2(van.pos.x), z: r2(van.pos.z), h: r2(van.h), p: r2(van.pitch), r: r2(van.roll), st: r2(van.steer), s: r2(van.speed), d: r2(van.dirt) });
   }
   if (NET.role === 'host' && S.mode !== 'title') updateTeam();
   if (NET.role === 'host' && NET.open && rems().length) {
@@ -2877,7 +2966,7 @@ function loop() {
     if (S.mode === 'drive') near = findNear();
   }
   netTick(dt, t);
-  updateArrow(t); updateLight(); updateEmotes(dt); updateSmoke(dt, t); updateTLights(S.time + 1000); updateHoliday(dt);
+  updateArrow(t); updateLight(); updateEmotes(dt); updateSmoke(dt, t); updateTLights(S.time + 1000); updateHoliday(dt); updateWaypoints(t);
   if (RACE.g) { RACE.g.children[2].position.y = 6.5 + Math.sin(t * 3) * 0.3; RACE.g.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.05); }
   // підказка
   const pr = $('prompt');
@@ -2913,7 +3002,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, holOf, repAdd, gas: () => gasZone, refuel };
+window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
