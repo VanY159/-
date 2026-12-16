@@ -101,6 +101,55 @@ class _WinWlan:
         self.api.WlanFreeMemory(data)
         return float(v) if -110 < v < 0 else None
 
+    # --- Сканування: свіжий замір маячків роутера кожні ~2 с ---------------------
+    # Багато драйверів (напр. Intel) майже не оновлюють RSSI з'єднання, а результат
+    # сканування міряється заново щоразу.
+
+    def _bss_types(self):
+        ct = self.ct
+        if hasattr(self, "_BSSLIST"):
+            return self._BSSLIST
+
+        class SSID(ct.Structure):
+            _fields_ = [("len", ct.c_ulong), ("ssid", ct.c_ubyte * 32)]
+
+        class RATES(ct.Structure):
+            _fields_ = [("len", ct.c_ulong), ("rates", ct.c_ushort * 126)]
+
+        class BSS(ct.Structure):
+            _fields_ = [("ssid", SSID), ("phy", ct.c_ulong), ("bssid", ct.c_ubyte * 6),
+                        ("bsstype", ct.c_int), ("phytype", ct.c_int), ("rssi", ct.c_long),
+                        ("quality", ct.c_ulong), ("inreg", ct.c_ubyte), ("beacon", ct.c_ushort),
+                        ("ts", ct.c_ulonglong), ("hostts", ct.c_ulonglong), ("cap", ct.c_ushort),
+                        ("freq", ct.c_ulong), ("rates", RATES), ("ieoff", ct.c_ulong),
+                        ("iesize", ct.c_ulong)]
+
+        class BSSLIST(ct.Structure):
+            _fields_ = [("size", self.wt.DWORD), ("n", self.wt.DWORD), ("items", BSS * 1)]
+
+        self._BSS, self._BSSLIST = BSS, BSSLIST
+        return BSSLIST
+
+    def scan(self):
+        self.api.WlanScan(self.handle, self.ct.byref(self.guid), None, None, None)
+
+    def bss_rssi(self, bssid):
+        """(rssi, час заміру) роутера з останнього сканування або None."""
+        ct = self.ct
+        p = ct.POINTER(self._bss_types())()
+        if self.api.WlanGetNetworkBssList(self.handle, ct.byref(self.guid), None, 0, False, None,
+                                          ct.byref(p)) != 0:
+            return None
+        try:
+            n = p.contents.n
+            items = ct.cast(ct.addressof(p.contents.items), ct.POINTER(self._BSS * n)).contents
+            for b in items:
+                if ":".join(f"{x:02x}" for x in b.bssid) == bssid:
+                    return b.rssi, b.hostts
+        finally:
+            self.api.WlanFreeMemory(p)
+        return None
+
 
 def _default_gateway():
     """IP роутера (шлюзу за замовчуванням)."""
@@ -157,14 +206,22 @@ class SystemWifiSource:
         self._airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport"
         self._wlan = None
         self._wlan_retry = 0.0
+        self.scan_mode = False
         if self.os == "Windows":
             self._open_wlan()
 
     def _open_wlan(self):
         try:
             self._wlan = _WinWlan()
-            self.rate_hz = 10
-            self.name = f"Wi-Fi цього ноутбука: {self._wlan.desc} (RSSI у дБм)"
+            m = re.search(r"BSSID\s*:\s*([0-9a-f]{2}(?::[0-9a-f]{2}){5})",
+                          _run(["netsh", "wlan", "show", "interfaces"]), re.I)
+            self._bssid = m.group(1).lower() if m else None
+            self._last_ts = None
+            self.scan_mode = bool(self._bssid)
+            # У режимі сканування свіжий замір приходить раз на ~2 с
+            self.rate_hz = 2 if self.scan_mode else 10
+            self.name = (f"Wi-Fi цього ноутбука: {self._wlan.desc} "
+                         + ("(сканування маячків роутера, дБм)" if self.scan_mode else "(RSSI у дБм)"))
         except Exception as e:
             self._wlan = None
             self.rate_hz = 4
@@ -247,6 +304,16 @@ class SystemWifiSource:
         return "Незрозуміла відповідь Windows. Ось вона, скинь її мені:\n" + out[:1500]
 
     def _windows(self):
+        if self._wlan and self.scan_mode:
+            r = self._wlan.bss_rssi(self._bssid)
+            self._wlan.scan()  # замовляємо наступний замір
+            if r is None:
+                return None
+            rssi, ts = r
+            if ts == self._last_ts or rssi <= -95:  # ще той самий замір або збій
+                return None
+            self._last_ts = ts
+            return float(rssi)
         if self._wlan:
             v = self._wlan.rssi()
             if v is not None:
@@ -613,17 +680,26 @@ def main():
             print("Wi-Fi сигнал недоступний, запускаю симуляцію.")
             source = SimulatedSource()
 
+    scan_mode = isinstance(source, SystemWifiSource) and source.scan_mode
     if isinstance(source, SystemWifiSource):
         if source.os == "Windows" and source._wlan is None:
             print("Пряме читання RSSI недоступне (" + getattr(source, "_wlan_error", "?") +
                   "), читаю через netsh: оновлюється рідко, датчик буде грубим.")
-        gw = source.start_traffic()
-        print(f"Підтримую обмін із роутером {gw}, щоб сигнал оновлювався часто." if gw
-              else "Не знайшов IP роутера: сигнал оновлюватиметься рідше.")
+        if scan_mode:
+            print("Режим сканування: свіжий замір сигналу роутера приблизно кожні 2 секунди.")
+        else:
+            gw = source.start_traffic()
+            print(f"Підтримую обмін із роутером {gw}, щоб сигнал оновлювався часто." if gw
+                  else "Не знайшов IP роутера: сигнал оновлюватиметься рідше.")
 
-    # Для ESP32 CSI шум має інший масштаб, тому нижня межа шуму менша
-    detector = MotionDetector(threshold=args.threshold, hold=args.hold,
-                              min_noise=0.05 if isinstance(source, Esp32Source) else 0.25)
+    if scan_mode:
+        # Заміри рідкі й цілі (дБм), тому дивимось на довше вікно
+        detector = MotionDetector(window=10.0, threshold=args.threshold, hold=args.hold,
+                                  calib_seconds=20.0, min_noise=0.5)
+    else:
+        # Для ESP32 CSI шум має інший масштаб, тому нижня межа шуму менша
+        detector = MotionDetector(threshold=args.threshold, hold=args.hold,
+                                  min_noise=0.05 if isinstance(source, Esp32Source) else 0.25)
     app = App(source, detector)
     detector.calibrate()
 
@@ -635,7 +711,7 @@ def main():
     shown = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     print(f"Джерело: {source.name}")
     print(f"Панель: http://{shown}:{args.http_port}   (Ctrl+C - вихід)")
-    print("Перші 12 секунд - калібрування: не рухайся біля комп'ютера.")
+    print(f"Перші {int(detector.calib_seconds)} секунд - калібрування: не рухайся біля комп'ютера.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
