@@ -2377,7 +2377,7 @@ const tmp = new THREE.Vector3();
 let lastPuddle = -1;
 // Фізика: «велосипедна» модель з обмеженим зчепленням, ковзанням, кермом,
 // що повертається в центр, кривою двигуна з передачами та підвіскою (крен/тангаж).
-const PH = { L: 3.8, steerMax: 0.6, engine: 4.6, vmax: 25, vmaxDirt: 14, brake: 9.5, rev: 3.5, vrev: 6 };
+const PH = { L: 3.6, a: 1.7, m: 2400, steerMax: 0.62, engine: 4.6, vmax: 25, vmaxDirt: 14, brake: 9.5, rev: 3.5, vrev: 6 };
 const GEARS = [0, 6, 11.5, 17, 22, 40];
 function updateVan(dt) {
   if (dt <= 0.0002) { placeVan(0); return; }
@@ -2388,38 +2388,64 @@ function updateVan(dt) {
   let grip = (inP >= 0 ? 0.42 : dirt ? 0.62 : 0.88) * wxGrip();
   const onIce = iceZones.some(z => Math.hypot(van.pos.x - z.x, van.pos.z - z.z) < z.r);
   if (onIce) { grip *= 0.3; if (Math.abs(van.speed) > 3) toast('🧊 Лід! Бус ковзає', 'ice', 8); }
-  if (I.brake) grip *= 0.55;   // ручник — задня вісь ковзає
   let f = fwd(), r = rightV();
-  let vf = van.vx * f.x + van.vz * f.z, vl = van.vx * r.x + van.vz * r.z;
-  // кермо: чим більша швидкість, тим менший кут; плавно повертається в центр
+  // кермо: на швидкості менший кут і повільніше, перекладання в інший бік — швидше, саме вертається в центр
   const steerIn = (I.left ? 1 : 0) - (I.right ? 1 : 0);
-  const maxS = PH.steerMax / (1 + Math.abs(vf) / 8);
-  const target = steerIn * maxS, rate = steerIn ? 1.5 : 3.2;
+  let vf0 = van.vx * f.x + van.vz * f.z;
+  const maxS = PH.steerMax / (1 + Math.abs(vf0) / 9);
+  const target = steerIn * maxS;
+  const rate = !steerIn ? 4.2 : Math.sign(target) !== Math.sign(van.steer) && Math.abs(van.steer) > 0.02 ? 4.5 : 2.4 / (1 + Math.abs(vf0) / 25);
   van.steer += Math.max(-rate * dt, Math.min(rate * dt, target - van.steer));
-  // поздовжня динаміка
-  const vmax = van.fuel <= 0 ? 3.5 : dirt ? PH.vmaxDirt + UP.engine * 1.5 : PH.vmax + UP.engine * 2.5, engF = PH.engine * (1 + 0.16 * UP.engine);
-  let ax = 0;
-  if (I.up) ax = vf < -0.3 ? PH.brake * grip : engF * Math.max(0, 1 - Math.pow(Math.max(0, vf) / vmax, 2)) * (0.7 + 0.3 * grip);
-  else if (I.down) ax = vf > 0.3 ? -PH.brake * grip : -PH.rev * Math.max(0, 1 + vf / PH.vrev);
-  else ax = -Math.sign(vf) * Math.min(Math.abs(vf) / dt, 0.9 + Math.abs(vf) * 0.04);   // гальмування двигуном
-  if (I.brake) ax -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, 6.5 * grip);
-  if (van.locked) ax = -Math.sign(vf) * Math.min(Math.abs(vf) / dt, 8);
-  ax -= 0.0022 * vf * Math.abs(vf);
-  if (inP >= 0) ax -= vf * 1.4;
-  if (vf > vmax) ax -= (vf - vmax) * 1.5;
-  vf += ax * dt;
-  if (!I.up && !I.down && Math.abs(vf) < 0.08) vf = 0;
-  // бічне ковзання гаситься зчепленням
-  vl *= Math.exp(-dt * 7.5 * grip);
-  van.slip = Math.abs(vl);
+  // ---- модель «велосипеда»: шини передньої й задньої осі з насиченням, перенесення ваги, ручник блокує задні колеса
+  const vmax = van.fuel <= 0 ? 3.5 : dirt ? PH.vmaxDirt + UP.engine * 1.5 : PH.vmax + UP.engine * 2.5, engA = PH.engine * (1 + 0.16 * UP.engine);
+  const m = PH.m, g = 9.81, A = PH.a, Bb = PH.L - PH.a, Hc = 0.95, Iz = m * A * Bb * 1.15, mu = grip * 1.08;
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  let vx = vf0, vy = -(van.vx * r.x + van.vz * r.z), w = van.yaw, ax = 0, slipR = 0;   // vy — вліво, w — проти год. стрілки
+  for (let k = 0; k < n; k++) {
+    // поздовжні сили
+    let FxR = 0, FxF = 0;
+    const dir = Math.sign(vx);
+    if (I.up) { if (vx < -0.3) { FxF -= dir * m * PH.brake * 0.6; FxR -= dir * m * PH.brake * 0.4; } else FxR += m * engA * Math.max(0, 1 - Math.pow(Math.max(0, vx) / vmax, 2)); }
+    else if (I.down) { if (vx > 0.3) { FxF -= m * PH.brake * 0.62; FxR -= m * PH.brake * 0.38; } else FxR -= m * PH.rev * Math.max(0, 1 + vx / PH.vrev); }
+    else FxR -= dir * m * Math.min(Math.abs(vx) / h, 0.7 + Math.abs(vx) * 0.035);   // гальмування двигуном
+    if (van.locked) { FxF -= dir * m * Math.min(Math.abs(vx) / h, 5); FxR -= dir * m * Math.min(Math.abs(vx) / h, 4); }
+    // перенесення ваги (гальмування — на передок, розгін — на зад)
+    const FzF = Math.max(0.15 * m * g, m * g * Bb / PH.L - m * Hc * ax / PH.L), FzR = Math.max(0.15 * m * g, m * g - FzF);
+    // ручник: задні колеса заблоковані — ковзають і гальмують
+    const hb = I.brake && !van.locked;
+    if (hb) FxR = Math.abs(vx) > 0.4 ? -dir * mu * FzR * 0.75 : -vx * m / h * 0.5;
+    // межа зчеплення (коло тертя): гальмо/газ «з'їдають» бічне зчеплення
+    const capF = mu * FzF * 1.2, capR = mu * FzR * 1.25;
+    if (!hb) { FxF = Math.max(-capF * 0.8, Math.min(capF * 0.8, FxF)); FxR = Math.max(-capR * 0.8, Math.min(capR * 0.55, FxR)); }   // ABS і антипробуксовка
+    else FxF = Math.max(-capF, Math.min(capF, FxF));
+    const latF = Math.sqrt(Math.max(0, capF * capF - FxF * FxF)), latR = Math.sqrt(Math.max(0, capR * capR - FxR * FxR)) * (hb ? 0.5 : 1);
+    // кути ковзання шин
+    const ux = Math.max(Math.abs(vx), 0.5), sd = vx < 0 ? -1 : 1, st = van.steer * sd;
+    const aF = Math.atan2(vy + A * w, ux) * sd - st, aR = Math.atan2(vy - Bb * w, ux) * sd;
+    const tire = (al, cap, C) => -cap * Math.tanh(C * al / Math.max(cap, 1));
+    const FyF = tire(aF, latF, 9.5 * FzF) * sd, FyR = tire(aR, latR, 11 * FzR) * sd;
+    slipR = Math.abs(aR) * Math.abs(vx);
+    const cs = Math.cos(van.steer), sn = Math.sin(van.steer);
+    const drag = 0.0022 * vx * Math.abs(vx) * m + (inP >= 0 ? vx * 1.4 * m : 0) + (vx > vmax ? (vx - vmax) * 1.5 * m : 0);
+    const Fx = FxR + FxF * cs - FyF * sn - drag, Fy = FyR + FyF * cs + FxF * sn;
+    ax = Fx / m;
+    let nvx = vx + (Fx / m + w * vy) * h, nvy = vy + (Fy / m - w * vx) * h, nw = w + (A * (FyF * cs + FxF * sn) - Bb * FyR) / Iz * h;
+    // на малій швидкості — проста кінематика (стабільно й без «тремтіння»)
+    const kin = Math.max(0, Math.min(1, (Math.abs(nvx) - 1.2) / 3));
+    if (kin < 1 && !hb) { const wk = nvx * Math.tan(van.steer) / PH.L; nw = nw * kin + wk * (1 - kin); nvy *= kin; }
+    if (Math.sign(nvx) !== Math.sign(vx) && vx !== 0 && !I.up && !I.down) nvx = 0;   // гальмо не розганяє назад
+    // стабілізація: кутова швидкість не більша, ніж тримають шини (без ручника — бус не розвертає)
+    const wMax = (mu * g * (hb ? 1.45 : 1.15)) / Math.max(Math.abs(nvx), 3) + (hb ? 0.3 : 0.15);
+    if (Math.abs(nw) > wMax) nw = Math.sign(nw) * (wMax + (Math.abs(nw) - wMax) * 0.3);
+    if (!hb && Math.abs(nvx) > 3) nvy *= Math.exp(-h * 1.2 * Math.max(0, Math.abs(Math.atan2(nvy, Math.abs(nvx))) - 0.12) * 10);
+    vx = nvx; vy = nvy; w = nw;
+  }
+  if (!I.up && !I.down && Math.abs(vx) < 0.08) { vx = 0; if (Math.abs(vy) < 0.1) vy = 0; }
+  if (Math.abs(vx) < 0.05 && Math.abs(vy) < 0.05) w *= Math.exp(-dt * 10);
+  let vf = vx, vl = -vy;
+  van.slip = Math.max(Math.abs(vl), slipR * 0.6);
   van.vx = f.x * vf + r.x * vl; van.vz = f.z * vf + r.z * vl;
-  // поворот
-  let yawT = vf * Math.tan(van.steer) / PH.L;
-  const aLatMax = 8.2 * grip;
-  if (Math.abs(yawT * vf) > aLatMax) yawT = Math.sign(yawT) * aLatMax / Math.max(Math.abs(vf), 0.1);
-  if (I.brake && Math.abs(vf) > 5) yawT *= 1.35;   // ручник додає занос
-  van.yaw += (yawT - van.yaw) * Math.min(1, dt * 9 * grip);
-  van.h += van.yaw * dt;
+  van.yaw = w; van.h += w * dt;
   van.speed = vf; van.ax = ax;
   // пальне: повний бак ≈ 3,6 км
   if (S.mode === 'drive') {
@@ -3283,7 +3309,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, buyItem, SHOP, FRAMES, LENSES, OFFICE, newCustomer, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
+window.__game = { renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, buyItem, SHOP, FRAMES, LENSES, OFFICE, newCustomer, updateVan, keys, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {

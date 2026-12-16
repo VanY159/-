@@ -113,9 +113,9 @@ button.sec:active{transform:translateY(2px);box-shadow:0 1px 0 #2f8fcf}
 #bigmap .bmbar button{border:0;border-radius:12px;padding:10px 14px;font:inherit;font-size:14px;font-weight:900;background:#fff;color:var(--ink);cursor:pointer}
 #bmClear{display:none}
 #menu .muted{font-size:12px;color:#6b7a86;margin-top:6px;line-height:1.4}
-#toast{position:absolute;left:50%;top:calc(90px + env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
-#toast div{background:rgba(31,43,54,.9);color:#fff;padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;animation:tin .3s ease-out;text-align:center;max-width:86vw}
-@keyframes tin{from{opacity:0;transform:translateY(-10px)}}
+#toast{position:absolute;left:64px;top:calc(92px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:4px;align-items:flex-start;pointer-events:none;z-index:2}
+#toast div{background:rgba(31,43,54,.82);color:#fff;padding:5px 10px;border-radius:12px;font-weight:700;font-size:12px;line-height:1.3;animation:tin .3s ease-out;text-align:left;max-width:min(52vw,290px)}
+@keyframes tin{from{opacity:0;transform:translateX(-12px)}}
 #touch{position:fixed;inset:auto 0 0 0;height:150px;display:none;pointer-events:none;padding-bottom:env(safe-area-inset-bottom)}
 #touch button{pointer-events:auto;position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));width:74px;height:74px;border-radius:50%;border:none;font-size:28px;font-weight:900;background:rgba(255,255,255,.85);box-shadow:0 4px 14px rgba(0,0,0,.25);color:var(--ink)}
 #touch button.on{background:var(--yellow)}
@@ -207,7 +207,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   #dirt{top:calc(70px + env(safe-area-inset-top))}
   .card .top h1{font-size:22px}
   #speedo{left:14px;transform:none;bottom:calc(112px + env(safe-area-inset-bottom));padding:4px 12px;min-width:70px}#speedo b{font-size:22px}
-  #toast{top:calc(120px + env(safe-area-inset-top))}
+  #toast{top:calc(86px + env(safe-area-inset-top))}#toast div{font-size:11px;max-width:calc(100vw - 212px)}
   #emoBar{flex-direction:column;left:10px;top:calc(116px + env(safe-area-inset-top))}
   #chatBar{left:66px;top:calc(116px + env(safe-area-inset-top))}
 }
