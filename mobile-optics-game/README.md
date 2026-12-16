@@ -33,3 +33,13 @@
 - Без Git: Cloudflare → Workers & Pages → Create → Pages → **Upload assets** → перетягнути `vyizna-optyka-cloudflare.zip` → Deploy.
 - Скриптом: `./deploy-cloudflare.sh` (гра на https://vyizna-optyka.pages.dev).
 - Через Git: Pages → **Connect to Git** → цей репозиторій і гілка, Build command — порожньо, Build output directory — `mobile-optics-game/site`.
+
+## Мультиплеєр (до 8 гравців)
+
+Хост створює гру й отримує код; до 7 друзів приєднуються за кодом або посиланням `#join-КОД`.
+Кожен керує своїм бусом і бачить буси інших (кольорові таблички «Гравець N»); хост веде спільний світ, гроші й замовлення.
+
+- **Поза claude.ai** (https://vyizna-optyka.pages.dev): ретранслятор на Cloudflare — `relay/relay.js` (Durable Object, воркер `vo-relay`),
+  підключений до проєкту Pages як `ROOMS`; сайт передає йому `wss://…/room/КОД`. Публікація: `cd relay && npx wrangler deploy`, потім `./deploy-cloudflare.sh`.
+  Локальна перевірка: `cd relay && npx wrangler dev` і `window.__RELAY = 'ws://127.0.0.1:8787/room/'` у сторінці.
+- **На claude.ai**: «кімната» сторінки (можливість `room`), реєстрація в claude.ai потрібна всім гравцям.
