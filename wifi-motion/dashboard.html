@@ -145,6 +145,9 @@ function render() {
     hint = 'Рух був ' + Math.round(s.since_motion) + ' с тому'; color = 'var(--present)';
   } else {
     text = 'Нікого немає'; hint = 'Сигнал рівний, руху не видно'; color = 'var(--calm)';
+    const recent = hist.filter(h => s.t - h.t < 20 && h.value != null).map(h => h.value);
+    if (recent.length > 50 && Math.max(...recent) === Math.min(...recent))
+      hint = 'Сигнал не змінюється вже 20 с: Windows не оновлює дані Wi-Fi. Пройдись між роутером і ноутбуком.';
   }
   $('statusText').textContent = text;
   $('statusText').style.color = color;

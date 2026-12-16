@@ -44,6 +44,104 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Джерела сигналу. Кожне має read() -> float або None і поля name, unit, rate_hz.
 # ----------------------------------------------------------------------------
 
+class _WinWlan:
+    """
+    Пряме читання RSSI (дБм) через системну бібліотеку Windows wlanapi.dll.
+    Швидше й точніше за «netsh wlan show interfaces»: там відсотки з кроком 1%,
+    а Windows оновлює їх раз на кілька секунд.
+    """
+
+    OPCODE_RSSI = 0x10000102  # wlan_intf_opcode_rssi
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.ct, self.wt = ctypes, wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("d1", wintypes.DWORD), ("d2", wintypes.WORD), ("d3", wintypes.WORD),
+                        ("d4", ctypes.c_ubyte * 8)]
+
+        class INFO(ctypes.Structure):
+            _fields_ = [("guid", GUID), ("desc", ctypes.c_wchar * 256), ("state", ctypes.c_int)]
+
+        class LIST(ctypes.Structure):
+            _fields_ = [("n", wintypes.DWORD), ("idx", wintypes.DWORD), ("items", INFO * 1)]
+
+        self.api = ctypes.windll.wlanapi
+        self.handle = wintypes.HANDLE()
+        ver = wintypes.DWORD()
+        if self.api.WlanOpenHandle(2, None, ctypes.byref(ver), ctypes.byref(self.handle)) != 0:
+            raise OSError("WlanOpenHandle")
+        plist = ctypes.POINTER(LIST)()
+        if self.api.WlanEnumInterfaces(self.handle, None, ctypes.byref(plist)) != 0:
+            raise OSError("WlanEnumInterfaces")
+        n = plist.contents.n
+        items = ctypes.cast(ctypes.addressof(plist.contents.items), ctypes.POINTER(INFO * n)).contents
+        self.guid, self.desc = None, ""
+        for it in items:
+            if it.state == 1:  # wlan_interface_state_connected
+                self.guid = GUID.from_buffer_copy(it.guid)
+                self.desc = it.desc
+                break
+        self.api.WlanFreeMemory(plist)
+        if self.guid is None:
+            raise OSError("немає підключеного Wi-Fi адаптера")
+        if self.rssi() is None:
+            raise OSError("драйвер не віддає RSSI")
+
+    def rssi(self):
+        ct, wt = self.ct, self.wt
+        size, data, opt = wt.DWORD(), ct.c_void_p(), ct.c_int()
+        r = self.api.WlanQueryInterface(self.handle, ct.byref(self.guid), self.OPCODE_RSSI, None,
+                                        ct.byref(size), ct.byref(data), ct.byref(opt))
+        if r != 0 or not data.value:
+            return None
+        v = ct.cast(data, ct.POINTER(ct.c_long)).contents.value
+        self.api.WlanFreeMemory(data)
+        return float(v) if -110 < v < 0 else None
+
+
+def _default_gateway():
+    """IP роутера (шлюзу за замовчуванням)."""
+    system = platform.system()
+    if system == "Windows":
+        out = _run(["route", "print", "-4", "0.0.0.0"])
+        m = re.search(r"^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)", out, re.M)
+        return m.group(1) if m else None
+    if system == "Linux":
+        try:
+            import socket
+            import struct
+            with open("/proc/net/route") as f:
+                for line in f.readlines()[1:]:
+                    parts = line.split()
+                    if parts[1] == "00000000" and int(parts[3], 16) & 2:
+                        return socket.inet_ntoa(struct.pack("<L", int(parts[2], 16)))
+        except (OSError, ValueError, IndexError):
+            pass
+    if system == "Darwin":
+        m = re.search(r"gateway:\s*(\S+)", _run(["route", "-n", "get", "default"]))
+        return m.group(1) if m else None
+    return None
+
+
+def _keep_router_talking(gateway, rate=30):
+    """
+    Шле роутеру крихітні UDP-пакети. На кожен він відповідає службовим кадром (ACK),
+    і Wi-Fi адаптер оновлює силу сигналу десятки разів на секунду, а не лише з рідкісних
+    кадрів-маячків. Без цього на «тихому» з'єднанні сигнал майже не оновлюється.
+    """
+    import socket
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    while True:
+        try:
+            sock.sendto(b"\0", (gateway, 9))  # порт 9 - «discard», роутер просто ігнорує дані
+        except OSError:
+            time.sleep(1)
+        time.sleep(1.0 / rate)
+
+
 class SystemWifiSource:
     """Сила сигналу (RSSI, дБм) підключеної мережі Wi-Fi цього комп'ютера."""
 
@@ -57,6 +155,27 @@ class SystemWifiSource:
         if self.os == "Darwin":
             self.rate_hz = 1
         self._airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport"
+        self._wlan = None
+        self._wlan_retry = 0.0
+        if self.os == "Windows":
+            self._open_wlan()
+
+    def _open_wlan(self):
+        try:
+            self._wlan = _WinWlan()
+            self.rate_hz = 10
+            self.name = f"Wi-Fi цього ноутбука: {self._wlan.desc} (RSSI у дБм)"
+        except Exception as e:
+            self._wlan = None
+            self.rate_hz = 4
+            self.name = "Wi-Fi цього ноутбука (через netsh, грубо)"
+            self._wlan_error = str(e)
+
+    def start_traffic(self):
+        gw = _default_gateway()
+        if gw:
+            threading.Thread(target=_keep_router_talking, args=(gw,), daemon=True).start()
+        return gw
 
     def available(self):
         try:
@@ -105,7 +224,40 @@ class SystemWifiSource:
         except OSError:
             return []
 
+    def diagnose(self):
+        """Пояснення людською мовою, чому сигнал Wi-Fi не читається."""
+        if self.os != "Windows":
+            return "Перевір, що комп'ютер підключений саме до Wi-Fi (не лише кабелем)."
+        out = _run(["netsh", "wlan", "show", "interfaces"])
+        low = out.lower()
+        if not out.strip():
+            return ("Команда «netsh wlan show interfaces» нічого не повернула. "
+                    "Можливо, на цьому комп'ютері немає Wi-Fi адаптера або він вимкнений.")
+        if "privacy-location" in low or ("location" in low and "permission" in low):
+            return ("Windows не дає програмам дані Wi-Fi без дозволу на геолокацію.\n"
+                    "  Відкрий: Параметри -> Конфіденційність і захист -> Розташування\n"
+                    "  і увімкни «Служби визначення розташування» та «Дозволити класичним програмам доступ».\n"
+                    "  Відкриваю це вікно...")
+        if "wlansvc" in low or "not running" in low:
+            return ("Служба бездротової мережі (WLAN AutoConfig) не запущена. "
+                    "Перезавантаж комп'ютер або увімкни Wi-Fi.")
+        if "%" not in out and "rssi" not in low:
+            return ("Wi-Fi адаптер є, але ноутбук не підключений до жодної мережі Wi-Fi. "
+                    "Підключись до свого роутера по Wi-Fi.")
+        return "Незрозуміла відповідь Windows. Ось вона, скинь її мені:\n" + out[:1500]
+
     def _windows(self):
+        if self._wlan:
+            v = self._wlan.rssi()
+            if v is not None:
+                return v
+            self._wlan = None  # Wi-Fi перепідключився - відкриємо заново
+            self._wlan_retry = time.time() + 3
+        elif self._wlan_retry and time.time() > self._wlan_retry:
+            self._wlan_retry = 0.0
+            self._open_wlan()
+            if self._wlan:
+                return self._wlan.rssi()
         out = _run(["netsh", "wlan", "show", "interfaces"])
         m = re.search(r"Rssi\s*:\s*(-\d+)", out, re.I)
         if m:
@@ -450,9 +602,24 @@ def main():
         source = SystemWifiSource(args.interface)
         if not source.available():
             if args.source == "system":
-                sys.exit("Не вдалося прочитати силу сигналу Wi-Fi. Чи підключений комп'ютер до Wi-Fi?")
+                reason = source.diagnose()
+                print("Не вдалося прочитати силу сигналу Wi-Fi.\nПричина: " + reason)
+                if "privacy-location" in _run(["netsh", "wlan", "show", "interfaces"]).lower():
+                    try:
+                        os.startfile("ms-settings:privacy-location")  # лише Windows
+                    except (AttributeError, OSError):
+                        pass
+                sys.exit(1)
             print("Wi-Fi сигнал недоступний, запускаю симуляцію.")
             source = SimulatedSource()
+
+    if isinstance(source, SystemWifiSource):
+        if source.os == "Windows" and source._wlan is None:
+            print("Пряме читання RSSI недоступне (" + getattr(source, "_wlan_error", "?") +
+                  "), читаю через netsh: оновлюється рідко, датчик буде грубим.")
+        gw = source.start_traffic()
+        print(f"Підтримую обмін із роутером {gw}, щоб сигнал оновлювався часто." if gw
+              else "Не знайшов IP роутера: сигнал оновлюватиметься рідше.")
 
     # Для ESP32 CSI шум має інший масштаб, тому нижня межа шуму менша
     detector = MotionDetector(threshold=args.threshold, hold=args.hold,
