@@ -6,6 +6,7 @@ title Wi-Fi датчик руху
 rem Шукаємо Python: спершу лаунчер py, потім python
 set PY=
 where py >nul 2>nul && set PY=py
+if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Launcher\py.exe" set PY="%LOCALAPPDATA%\Programs\Python\Launcher\py.exe"
 if not defined PY (
   python -c "import sys" >nul 2>nul && set PY=python
 )
