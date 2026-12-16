@@ -1026,10 +1026,10 @@ const TYPE_LOOK = {
 };
 function eyes(c) {
   // друге око часто трохи відрізняється — інколи помітно (анізометропія)
-  const r = Math.random(), diff = c.d === 0 ? 0 : r < 0.35 ? 0 : r < 0.75 ? 0.5 : r < 0.92 ? 1 : 1.5;
+  const r = Math.random(), diff = c.d === 0 ? 0 : r < 0.3 ? 0 : r < 0.64 ? 0.5 : r < 0.82 ? 1 : r < 0.91 ? 1.5 : r < 0.97 ? 2 : 2.5;
   const sg = Math.random() < 0.5 ? 1 : -1;
   c.dR = c.d; c.dL = Math.max(-6, Math.min(6, c.d + sg * diff));
-  if (Math.sign(c.dL) !== Math.sign(c.dR) && c.dR !== 0) c.dL = c.dR;   // обидва ока в один бік
+  if (Math.sign(c.dL) !== Math.sign(c.dR) && c.dR !== 0) c.dL = Math.max(-6, Math.min(6, c.d - sg * diff));   // обидва ока в один бік
   if (Math.random() < 0.5) [c.dR, c.dL] = [c.dL, c.dR];
   c.d = (c.dR + c.dL) / 2;
   c.dx = [];
@@ -1046,15 +1046,19 @@ function newCustomer(force) {
   if (type === 'child') Object.assign(c, { name: pick(['Марко', 'Соломійка', 'Даринка', 'Назарчик', 'Злата']), age: Math.floor(rand(6, 12)), d: -pick([0.5, 1, 1.5, 2]), complaint: pick(['Мама каже, що я мружусь на дошку в школі', 'Не бачу м’ячик, коли він далеко']) });
   if (type === 'blogger') Object.assign(c, { name: pick(['Аліна', 'Віка', 'Мирослава']), age: Math.floor(rand(18, 30)), complaint: 'Зніму про вас відео для підписників! Але спершу — зір 😉' });
   if (type === 'biz' && c.d === 0) c.d = -pick([0.5, 1, 1.5]);
+  if (type !== 'granny' && Math.random() < 0.13) c.rush = Math.round(rand(40, 60));   // дуже поспішає: на всю перевірку є лише стільки секунд
   return eyes(c);
 }
 function baseCustomer(type) {
   let pe;
-  if (type && TYPE_LOOK[type]) { const t = TYPE_LOOK[type]; pe = { look: t.look, f: pick(t.f), l: t.l }; }
+  const okF = id => frameOn(id), okL = id => owned(LENSES.find(x => x.id === id));
+  if (type && TYPE_LOOK[type]) { const t = TYPE_LOOK[type], fs = t.f.filter(okF); pe = { look: t.look, f: fs.length ? pick(fs) : (type === 'biz' ? 'classic' : 'bright'), l: okL(t.l) ? t.l : (type === 'biz' || type === 'blogger' ? 'blue' : 'basic') }; }
   else {
-    let w = Math.random() * PERSONA.reduce((a, x) => a + x.w, 0); pe = PERSONA[0];
-    for (const x of PERSONA) { w -= x.w; if (w <= 0) { pe = x; break; } }
-    if (S.wx === 'clear' && pe.f === 'classic' && !pe.poor && Math.random() < 0.15) pe = PERSONA[5];
+    // клієнтам потрібне лише те, що вже є в асортименті (купиш нове — прийдуть і такі клієнти)
+    const PS = PERSONA.filter(x => okF(x.f) && okL(x.l));
+    let w = Math.random() * PS.reduce((a, x) => a + x.w, 0); pe = PS[0];
+    for (const x of PS) { w -= x.w; if (w <= 0) { pe = x; break; } }
+    if (S.wx === 'clear' && pe.f === 'classic' && !pe.poor && okF('sun') && okL('photo') && Math.random() < 0.15) pe = PERSONA[5];
   }
   let d = Math.random() < 0.1 ? 0 : (Math.random() < 0.65 ? -pick([0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]) : pick([0.5, 1, 1.5, 2, 2.5, 3]));
   let age = d > 0 ? Math.floor(rand(45, 82)) : Math.floor(rand(16, 70));
@@ -1089,8 +1093,8 @@ function carModel(color, kind) {
 }
 const CARCOL = ['#f2c230', '#d9dcdf', '#2b2b2b', '#a8322e', '#2a5da8', '#f4f4f4', '#5b6b4a', '#8d9399', '#f2c230', '#3c3c44'];
 const TRAF_T = HALF - CELL + 7;   // машини їздять містом між крайніми міськими дорогами
-for (let k = 0; k < 18; k++) {
-  const vert = k % 2 === 0, road = roadC(1 + (k % (N - 1))), dir = Math.random() < .5 ? 1 : -1;
+for (let k = 0; k < 30; k++) {
+  const vert = k % 2 === 0, road = roadC(1 + ((k >> 1) % (N - 1))), dir = Math.random() < .5 ? 1 : -1;
   traffic.push({ g: carModel(CARCOL[k % CARCOL.length], k % 3 ? 'Sedan' : 'Hatch'), vert, road, dir, t: rand(-TRAF_T + 10, TRAF_T - 10), sp: rand(7, 11), cur: 0, stun: 0 });
 }
 // світлофори: 0–9 с зелене для руху вздовж z, 10–19 — вздовж x, між ними секунда «всім червоне»
@@ -1269,7 +1273,7 @@ const UPG = [
   { id: 'horn', ic: '📢', name: 'Гучномовець', d: 'чути далі — підходить більше людей', price: [2000, 4500] },
   { id: 'device', ic: '🔬', name: 'Авторефрактометр', d: 'перевірка вдвічі швидша: прилад одразу ставить лінзу майже як треба й підказує', price: [7000] },
 ];
-let BANK = Math.max(0, LS.get('vo-bank', 0) | 0);
+let BANK = LS.get('vo-bank', 0) | 0;   // може бути в мінусі через штрафи
 const UP = { engine: 0, tyres: 0, horn: 0, device: 0 };
 { const u = LS.get('vo-up', {}); for (const k in UP) UP[k] = Math.max(0, Math.min(3, (u && u[k]) | 0)); }
 let MYCOL = Math.max(0, Math.min(VCOL.length - 1, LS.get('vo-col', 0) | 0));
@@ -1278,8 +1282,8 @@ paintVan(V, MYCOL, MYSTK);
 function buyUp(id) {
   const u = UPG.find(x => x.id === id); if (!u) return;
   const price = u.price[UP[id]]; if (price == null) return;
-  if (BANK < price) { sfx.bad(); toast(`Не вистачає ${(price - BANK).toLocaleString('uk-UA')} ₴ — попрацюй ще день 🙂`); return; }
-  BANK -= price; UP[id]++; LS.set('vo-bank', BANK); LS.set('vo-up', UP); sfx.coin();
+  if (!pay(price)) return;
+  UP[id]++; LS.set('vo-up', UP); sfx.coin();
   toast(`🔧 ${u.name}: рівень ${UP[id]}!`); renderMenu();
 }
 function setColor(ci) { MYCOL = ci; LS.set('vo-col', ci); paintVan(V, ci, MYSTK); sfx.click(); renderMenu(); }
@@ -1297,7 +1301,7 @@ function toast(t, key, cool = 3) {
 }
 let hudT = 0;
 function updateHUD() {
-  $('sMoney').textContent = S.money.toLocaleString('uk-UA');
+  $('sMoney').textContent = S.money.toLocaleString('uk-UA'); $('sMoney').style.color = S.money < 0 ? '#c0392b' : '';
   const m = 9 * 60 + Math.floor(Math.min(1, S.time / dayLen(S.day)) * 9 * 60);
   $('cTime').textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   $('cGoal').textContent = `${S.delivered}/${dayGoal(S.day)}`;
@@ -1377,9 +1381,9 @@ function renderMenu(soft) {
       ${S.team ? `<div class="task">🤝 Спільна ціль: разом ${S.team.need} перевірок зору — ${S.team.n}/${S.team.need}${S.team.done ? ' ✅ виконано!' : ''} · нагорода +1 000 ₴ кожному</div>` : ''}
       <h3 style="margin-top:12px">💬 Фрази</h3><div class="opts">${CHAT.map((c, i) => `<button data-chat="${i}" style="font-size:12px;padding:9px 6px">${c}</button>`).join('')}</div>
       <h3 style="margin-top:12px">🏁 Змагання</h3>${S.race ? `<div class="task">${raceLine(S.race)}</div>` : rems().length ? `<div class="opts"><button data-race="point">🏁 Перегони до точки</button><button data-race="checks">👁 Хто більше перевірок</button></div><div class="muted">Переможець отримує ${RACE_PRIZE} ₴ у гаманець.</div>` : '<div class="muted">Змагання з’являться, коли до гри приєднається друг.</div>'}` : ''}</div>
-    <div class="sec" id="mGarage"><h3>🔧 Гараж</h3><div class="bank">👛 Гаманець: ${BANK.toLocaleString('uk-UA')} ₴</div>
-      ${UPG.map(u => { const lv = UP[u.id], pr = u.price[lv]; return `<div class="up"><div class="t">${u.ic} ${u.name} <span class="lv">${'★'.repeat(lv)}${'☆'.repeat(u.price.length - lv)}</span><small>${u.d}</small></div><button data-up="${u.id}" ${pr == null || BANK < pr ? 'disabled' : ''}>${pr == null ? 'Максимум' : pr.toLocaleString('uk-UA') + ' ₴'}</button></div>`; }).join('')}
-      ${[['🕶 Оправи', FRAMES], ['🔍 Лінзи', LENSES]].map(([h, LIST]) => `<div class="shopH">${h}</div>` + LIST.map(it => `<div class="up${owned(it) ? ' own' : ''}"><div class="t">${it.ic || ''} ${it.name}<small>${it.s} · ціна для клієнта від ${it.price} ₴</small></div>${owned(it) ? '<span class="have">✅ є</span>' : `<button data-buy="${it.id}" ${BANK < it.cost ? 'disabled' : ''}>${it.cost.toLocaleString('uk-UA')} ₴</button>`}</div>`).join('')).join('')}
+    <div class="sec" id="mGarage"><h3>🔧 Гараж</h3><div class="bank">👛 Гаманець: ${BANK.toLocaleString('uk-UA')} ₴${S.mode !== 'title' && S.money > 0 ? ` <small>+ сьогодні ${S.money.toLocaleString('uk-UA')} ₴</small>` : ''}</div>
+      ${UPG.map(u => { const lv = UP[u.id], pr = u.price[lv]; return `<div class="up"><div class="t">${u.ic} ${u.name} <span class="lv">${'★'.repeat(lv)}${'☆'.repeat(u.price.length - lv)}</span><small>${u.d}</small></div><button data-up="${u.id}" class="${pr != null && !canPay(pr) ? 'poor' : ''}" ${pr == null ? 'disabled' : ''}>${pr == null ? 'Максимум' : pr.toLocaleString('uk-UA') + ' ₴'}</button></div>`; }).join('')}
+      ${[['🕶 Оправи', FRAMES], ['🔍 Лінзи', LENSES]].map(([h, LIST]) => `<div class="shopH">${h}</div>` + LIST.map(it => `<div class="up${owned(it) ? ' own' : ''}"><div class="t">${it.ic || ''} ${it.name}<small>${it.s} · ціна для клієнта від ${it.price} ₴</small></div>${owned(it) ? '<span class="have">✅ є</span>' : `<button data-buy="${it.id}" class="${canPay(it.cost) ? '' : 'poor'}">${it.cost.toLocaleString('uk-UA')} ₴</button>`}</div>`).join('')).join('')}
       <div class="muted">Заробіток кожного дня додається в гаманець, коли день закінчується. Що більше оправ і лінз — то частіше вгадаєш, що потрібно клієнту.</div></div>
     <div class="sec"><h3>🏅 Нагороди · ${achN()} з ${ACH.length}</h3><div class="ach">${ACH.map(a => `<div class="${ACHS[a.id] ? 'on' : ''}"><span>${a.ic}</span><b>${a.n}</b><small>${a.d}${a.r ? ` · +${a.r.toLocaleString('uk-UA')} ₴` : ''}</small></div>`).join('')}</div></div>
     <div class="sec"><h3>📈 Рекорди</h3><div class="mgrid g2">${Object.keys(REC_T).map(k => `<div><b>${REC[k] ? REC_T[k][2](REC[k]) : '—'}</b>${REC_T[k][0]} ${REC_T[k][1]}</div>`).join('')}</div></div>
@@ -1510,7 +1514,7 @@ const inp = () => ({
   left: keys.KeyA || keys.ArrowLeft || keys.TArrowLeft, right: keys.KeyD || keys.ArrowRight || keys.TArrowRight, brake: keys.Space || keys.TSpace,
 });
 
-const INTEREST = 1.75;   // зацікавленість перехожих: +75%
+const INTEREST = 1.4;   // зацікавленість перехожих
 function horn() {
   if (S.mode !== 'drive' || S.hornCool > S.time) return;
   S.hornCool = S.time + 4; sfx.horn();
@@ -1630,10 +1634,19 @@ const owned = it => !it.cost || SHOP.has(it.id);
 const frameOn = id => owned(FRAMES.find(f => f.id === id));
 const PREF = { classic: 'Мені щось класичне, без вибриків', bright: 'Хочу яскраве, щоб усі помітили!', premium: 'Хочу найкраще, на якості не економлю', sun: 'Сонце й сніг аж сліплять — захистіть очі!', kids: 'Хочу такі, щоб не зламались на перерві!', sport: 'Займаюсь спортом — потрібні міцні, щоб не злітали' };
 const LPREF = { basic: 'Мені аби бачити — і щоб недорого', blue: 'Цілими днями дивлюсь в екран — очі втомлюються', poly: 'Окуляри в мене постійно падають і б’ються', photo: 'Я багато на вулиці й за кермом — сонце сліпить', thin: 'Старі скельця товсті й важкі, як лупи', prog: 'Хочу бачити і вдалину, і газету — без двох пар окулярів' };
+// покупки: спершу з гаманця, решта — із сьогоднішнього заробітку
+const canPay = sum => Math.max(0, BANK) + Math.max(0, S.mode === 'title' ? 0 : S.money) >= sum;
+function pay(sum) {
+  if (!canPay(sum)) { sfx.bad(); toast(`Не вистачає ${(sum - Math.max(0, BANK) - Math.max(0, S.money)).toLocaleString('uk-UA')} ₴ (гаманець + заробіток за сьогодні) — попрацюй ще 🙂`); return false; }
+  const fromBank = Math.min(Math.max(0, BANK), sum), rest = sum - fromBank;
+  BANK -= fromBank; LS.set('vo-bank', BANK);
+  if (rest) { S.money -= rest; if (NET.role === 'guest') netSend({ t: 'spend', v: rest }); updateHUD(); }
+  return true;
+}
 function buyItem(id) {
   const it = FRAMES.find(x => x.id === id) || LENSES.find(x => x.id === id); if (!it || owned(it)) return;
-  if (BANK < it.cost) { sfx.bad(); toast(`Не вистачає ${(it.cost - BANK).toLocaleString('uk-UA')} ₴ — попрацюй ще 🙂`); return; }
-  BANK -= it.cost; SHOP.add(id); LS.set('vo-bank', BANK); LS.set('vo-shop', [...SHOP]); sfx.coin(); fanfare();
+  if (!pay(it.cost)) return;
+  SHOP.add(id); LS.set('vo-shop', [...SHOP]); sfx.coin(); fanfare();
   toast(`${FRAMES.includes(it) ? '🕶 Нова оправа' : '🔍 Нові лінзи'}: ${it.name}! Тепер можна пропонувати клієнтам`); renderMenu();
 }
 function frameSVG(id) {
@@ -1659,18 +1672,38 @@ function drawChart(c) {
 const DX_INFO = { 'Міопія': 'короткозорість: погано бачить вдалину, лінзи «мінус»', 'Гіперметропія': 'далекозорість: погано бачить зблизька, лінзи «плюс»', 'Пресбіопія': 'вікова далекозорість, буває після 45 років', 'Анізометропія': 'ока помітно різні — різниця від 1 D' };
 const DX_FAKE = ['Глаукома', 'Катаракта', 'Масло', 'Терапія', 'Кон’юнктивіт', 'Ячмінь', 'Дальтонізм', 'Ангіна', 'Вітамін', 'Мігрень'];
 const fmtD = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
-function satHTML(v) { return `<div class="sat" id="sat"><span>${v >= 70 ? '😊' : v >= 45 ? '🙂' : v >= 30 ? '😕' : '😠'} Задоволеність</span><div class="rbar"><i style="width:${v}%"></i></div><b>${Math.round(v)}%</b></div>`; }
+// задоволеність прихована: гравець бачить лише реакції клієнта
+const SAT_SHOW = false;
+function satHTML(v) { if (!SAT_SHOW) return rushHTML(); return `<div class="sat" id="sat"><span>${v >= 70 ? '😊' : v >= 45 ? '🙂' : v >= 30 ? '😕' : '😠'} Задоволеність</span><div class="rbar"><i style="width:${v}%"></i></div><b>${Math.round(v)}%</b></div>`; }
+// клієнт, що поспішає: таймер на всю перевірку
+let RUSH = null;
+function rushHTML() { return RUSH ? `<div class="rush" id="rushT">⏱ Дуже поспішає · <b>${Math.max(0, Math.ceil((RUSH.end - performance.now()) / 1000))}</b> с</div>` : ''; }
+let RUSH_OUT = null;
+function rushStop() { if (RUSH) { clearInterval(RUSH.iv); RUSH = null; } }
 function openCheck(p) {
   S.mode = 'modal'; const c = p.cust;
   if (c.dR == null) eyes(c);   // клієнт зі старої версії (кооператив)
-  const out = { pid: peds.indexOf(p), reviews: [], sale: null, referral: false, my: {} };
-  const ck = { p, c, out, sat: 50, frame: null, lensT: null, misses: 0 };
+  // у кооперативі клієнта міг «створити» хост — потреби підганяємо під свій асортимент
+  if (!frameOn(c.pref)) c.pref = c.type === 'child' || c.type === 'blogger' ? 'bright' : 'classic';
+  if (!owned(LENSES.find(x => x.id === c.lens) || LENSES[0])) c.lens = c.type === 'biz' || c.type === 'blogger' ? 'blue' : 'basic';
+  rushStop();
+  if (c.rush) {
+    RUSH = { end: performance.now() + c.rush * 1000, iv: 0 };
+    RUSH.iv = setInterval(() => {
+      if (!RUSH) return; const left = Math.ceil((RUSH.end - performance.now()) / 1000), el = $('rushT');
+      if (el) { el.querySelector('b').textContent = Math.max(0, left); el.classList.toggle('hot', left <= 10); }
+      if (left <= 10 && left > 0) tone(880, .05, 'square', .03);
+      if (left <= 0 && S.mode === 'modal' && $('fin') == null) { rushStop(); sfx.bad(); RUSH_OUT.reviews.push(2); finishCard(RUSH_OUT, '⏱', `${c.name} не дочекалась`, '«Все, я запізнююсь! Іншим разом...» — клієнт поспішав і пішов, не дочекавшись кінця перевірки.'); }
+    }, 250);
+  }
+  const out = { pid: peds.indexOf(p), reviews: [], sale: null, referral: false, my: {} }; RUSH_OUT = out;
+  const ck = { p, c, out, sat: 40, frame: null, lensT: null, misses: 0 };
   const dev = v => UP.device ? Math.round(v / 2 / 0.5) * 0.5 : 0;
   const L = { R: dev(c.dR), L: dev(c.dL) }, last = { R: Math.abs(c.dR - L.R), L: Math.abs(c.dL - L.L) }, D = { R: c.dR, L: c.dL };
   let eye = 'R';
   modal.style.display = 'flex';
   modal.innerHTML = `<div class="card">${satHTML(ck.sat)}
-    <div class="van-in"><span class="tag">Крок 1 з 4 · Перевіримо зір — кожне око окремо</span><h2>${c.name}, ${c.age} р.</h2><p class="quote">«${c.complaint}»</p>${CT_TAG[c.type] ? `<div class="hint" style="margin-top:6px;font-weight:800">${CT_TAG[c.type]}</div>` : ''}</div>
+    <div class="van-in"><span class="tag">Крок 1 з 4 · Перевіримо зір — кожне око окремо</span><h2>${c.name}, ${c.age} р.</h2><p class="quote">«${c.complaint}»</p>${CT_TAG[c.type] ? `<div class="hint" style="margin-top:6px;font-weight:800">${CT_TAG[c.type]}</div>` : ''}${c.rush ? '<div class="hint" style="margin-top:4px;font-weight:800;color:#ffd0c8">⏱ Весь час дивиться на годинник: «Тільки швидко, будь ласка!»</div>' : ''}</div>
     <div class="check"><canvas id="chart" width="440" height="560"></canvas>
       <div class="lens"><div class="lbl" id="eyeLbl"></div>
         ${['R', 'L'].map(e => `<div class="eye" data-e="${e}"><div class="en">${e === 'R' ? '👁 Праве (OD)' : '👁 Ліве (OS)'}</div><div class="lensrow"><button data-m="${e}">−</button><div id="lv${e}">0.00</div><button data-p="${e}">+</button></div><div class="rows" id="rows${e}"></div></div>`).join('')}
@@ -1704,7 +1737,7 @@ function openCheck(p) {
   modal.querySelectorAll('[data-p]').forEach(b => b.onclick = e => { e.stopPropagation(); eye = b.dataset.p; if (L[eye] < 6) { L[eye] += 0.5; upd(true); } });
   $('ok').onclick = () => {
     const eR = Math.abs(c.dR - L.R), eL = Math.abs(c.dL - L.L);
-    const pts = e => e === 0 ? 12 : e <= 0.5 ? 4 : e <= 1 ? -6 : -15;
+    const pts = e => e === 0 ? 10 : e <= 0.5 ? 0 : e <= 1 ? -10 : -18;
     ck.sat = Math.max(0, Math.min(100, ck.sat + pts(eR) + pts(eL)));
     ck.lens = { ...L }; ck.err = Math.max(eR, eL);
     if (eR === 0 && eL === 0 && c.d !== 0) out.my.perfect = 1;
@@ -1720,12 +1753,17 @@ function openCheck(p) {
       out.reviews.push(2); sfx.bad();
       return finishCard(out, '😕', 'Лінзи підібрано неточно', `«Я все ще погано бачу... Мабуть, не буду замовляти.» — ${c.name} пішла без окулярів. Підбирай уважніше: стеж, скільки рядків читає <b>кожне</b> око.`);
     }
+    if (Math.abs(c.dR - c.dL) > 1.5) {
+      out.reviews.push(ck.err === 0 ? 4 : 3); sfx.bad();
+      return finishCard(out, '😵‍💫', 'Окуляри не підійдуть', `Праве ${fmtD(c.dR)}, ліве ${fmtD(c.dL)} — очі відрізняються більше ніж на 1.5 D. «Ой, у цих лінзах аж голова паморочиться... Ні, не буду брати.» — у таких окулярах незручно, тож ${c.name} пішла без покупки.`);
+    }
     stepWords(ck);
   };
   upd(false);
 }
 function satBump(ck, v, el) {
   ck.sat = Math.max(0, Math.min(100, ck.sat + v));
+  if (ck.sat < 18 && !ck.gone) { ck.gone = true; setTimeout(() => { if (S.mode !== 'modal' || $('fin')) return; ck.out.reviews.push(1); sfx.bad(); finishCard(ck.out, '😠', `${ck.c.name} пішла посеред перевірки`, '«Ви взагалі розумієте, що робите?! Піду в іншу оптику.» — клієнтові зовсім не сподобалось.'); }, 700); }
   const old = $('sat'); if (old) { old.outerHTML = satHTML(ck.sat); const n = $('sat'); n.classList.add(v >= 0 ? 'up' : 'down'); }
   if (el) { el.classList.remove('shake'); void el.offsetWidth; if (v < 0) el.classList.add('shake'); }
 }
@@ -1742,12 +1780,12 @@ function stepWords(ck) {
       <button class="primary" id="dxOk" style="margin-top:12px">Діагноз поставлено ✔</button></div></div>`;
   modal.querySelectorAll('[data-w]').forEach(b => b.onclick = () => {
     if (b.disabled) return; b.disabled = true;
-    if (right.includes(b.dataset.w)) { b.classList.add('ok'); sfx.good(); satBump(ck, 8); }
-    else { b.classList.add('bad'); sfx.bad(); satBump(ck, -8, b); }
+    if (right.includes(b.dataset.w)) { b.classList.add('ok'); sfx.good(); satBump(ck, 7); }
+    else { b.classList.add('bad'); sfx.bad(); satBump(ck, -11, b); }
   });
   $('dxOk').onclick = () => {
     const missed = right.filter(w => !modal.querySelector(`[data-w="${w}"]`).classList.contains('ok'));
-    if (missed.length) { satBump(ck, -5 * missed.length); toast(`🩺 Пропущено: ${missed.join(', ')}`, 'dx', 3); }
+    if (missed.length) { satBump(ck, -8 * missed.length); toast(`🩺 Пропущено: ${missed.join(', ')}`, 'dx', 3); }
     else if (right.length) { ck.out.my.dx = 1; }
     stepPick(ck, 'frame');
   };
@@ -1780,11 +1818,12 @@ function stepPick(ck, kind) {
     const it = LIST[+el.dataset.k];
     if (!owned(it)) { sfx.bad(); $('say').textContent = `🔒 ${it.name} ще не закуплено — відкрий у Гаражі за ${it.cost.toLocaleString('uk-UA')} ₴ (Меню → Гараж).`; return; }
     if (it.id === need) {
-      sfx.good(); satBump(ck, misses ? 4 : 14);
+      sfx.good(); satBump(ck, misses ? 0 : 12);
       $('say').textContent = misses ? '«О, оце вже краще!»' : pick(['«Саме те, що треба!» 😍', '«Як ви вгадали?!»', '«Ідеально!»']);
       setTimeout(() => choose(it), 650); return;
     }
-    misses++; sfx.bad(); satBump(ck, -10, el);
+    misses++; sfx.bad(); satBump(ck, -14, el);
+    if (ck.gone) return;
     if (misses >= 2) { $('say').textContent = '«Ну... гаразд, хай буде це.» 😐'; setTimeout(() => choose(it), 900); return; }
     $('say').textContent = `«Хм, це не зовсім моє... ${isF ? PREF[need] : LPREF[need]}»`;
   });
@@ -1793,9 +1832,9 @@ function stepPick(ck, kind) {
 function checkout(ck) {
   if (ck.chain) ck.sat = Math.min(100, ck.sat + 5);
   const { c, out } = ck, holK = holOf(S.day) ? 2 : 1, sat = ck.sat, eyesOk = ck.err === 0;
-  if (sat < 40) {
+  if (sat < 52) {
     out.reviews.push(sat < 25 ? 1 : 2); sfx.bad();
-    return finishCard(out, '😠', 'Клієнт пішов без покупки', `Задоволеність лише ${Math.round(sat)}%. «Щось мені все це не до душі...» — ${c.name} вирішила не замовляти. Уважніше з діагнозом, оправою й лінзами!`);
+    return finishCard(out, '😠', 'Клієнт пішов без покупки', `«Щось мені все це не до душі...» — ${c.name} вирішила не замовляти. Уважніше з діагнозом, оправою й лінзами!`);
   }
   const stars = sat >= 85 ? 5 : sat >= 65 ? 4 : sat >= 50 ? 3 : 2;
   out.reviews.push(stars);
@@ -1814,10 +1853,11 @@ function checkout(ck) {
     : sat >= 85 ? `«Найкращі окуляри в моєму житті! Ось ${150 * holK} ₴ на каву» ☕` : sat >= 65 ? '«Дякую, гарно вийшло!»' : '«Ну... нормально.»';
   finishCard(out, '👓', `Замовлення для ${c.name} оформлено! ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`,
     `${say}${ck.chain ? '<br>🔗 І ланцюжок — «щоб не загубити»!' : ''}${holK > 1 && tip ? '<br>🎁 Святкові чайові ×2!' : ''}
-    <div class="recap">Праве ${fmtD(ck.lens.R)} · Ліве ${fmtD(ck.lens.L)} · ${ck.frame.name} ${ck.fMatch ? '✅' : '➖'} · ${ck.lensT.name} ${ck.lMatch ? '✅' : '➖'} · задоволеність ${Math.round(sat)}%</div>
+    <div class="recap">Праве ${fmtD(ck.lens.R)} · Ліве ${fmtD(ck.lens.L)} · ${ck.frame.name} ${ck.fMatch ? '✅' : '➖'} · ${ck.lensT.name} ${ck.lMatch ? '✅' : '➖'}</div>
     <span class="yel">Окуляри виготовлять в офісі 👓</span> — коли будуть готові, <b>забери коробку в офісі</b> (👓 на мапі) і довези клієнту в руки. Оплата ${total} ₴ при отриманні.`);
 }
 function finishCard(out, icon, title, text) {
+  rushStop();
   modal.innerHTML = `<div class="card"><div class="body"><div class="big">${icon}</div><h2 style="text-align:center;margin:0 0 8px">${title}</h2><p style="font-weight:600;line-height:1.5">${text}</p><button class="primary" id="fin">Далі в дорогу 🚐</button></div></div>`;
   $('fin').onclick = () => {
     modal.style.display = 'none'; if (S.mode === 'modal') S.mode = 'drive';
@@ -1874,6 +1914,13 @@ function onDeliver(m) {
   if (S.wx === 'ice') unlock('ice');
   if (hourNow() >= 17) unlock('night');
   const had = REC.fast; if (record('fast', +m.fast || 0, true) && had) toast(`⚡ Новий рекорд: доставка за ${REC.fast.toFixed(1)} с!`);
+}
+// штраф (відшкодування) — гроші можуть піти в мінус
+function fine(sum, text, key) {
+  if (S.mode !== 'drive') return;
+  if (key && (S.msgCool['f' + key] || 0) > S.time) return; if (key) S.msgCool['f' + key] = S.time + 3;
+  sum = Math.round(sum / 10) * 10; S.money -= sum; if (NET.role === 'guest') netSend({ t: 'spend', v: sum });
+  sfx.bad(); toast(`${text} −${sum.toLocaleString('uk-UA')} ₴`); stat('fines', 1); updateHUD();
 }
 function crash() {
   S.crashes++; S.cleanT = 0;
@@ -2052,7 +2099,7 @@ function endDay() {
   $('summary').innerHTML = `<div class="card"><div class="top"><h1>18:00 — день ${S.day} завершено</h1><div class="sub">${B.name} · ЗВІТ</div></div><div class="body">
    <div class="big">${done ? '🏆' : '🌙'}</div>
    <p style="text-align:center;font-weight:700;margin:0">${done ? 'План виконано! Люди по всьому району тепер бачать чіткіше.' : `До плану не вистачило ${goal - S.delivered} доставок. Спробуй цей день ще раз!`}</p>
-   <p style="text-align:center;font-weight:800;margin:8px 0 0;color:#1a7f3c">👛 +${S.money.toLocaleString('uk-UA')} ₴ у гаманець · всього ${BANK.toLocaleString('uk-UA')} ₴</p>
+   <p style="text-align:center;font-weight:800;margin:8px 0 0;color:#1a7f3c">👛 ${S.money >= 0 ? '+' + S.money.toLocaleString('uk-UA') + ' ₴ у гаманець' : '−' + (-S.money).toLocaleString('uk-UA') + ' ₴ з гаманця (штрафи)'} · всього ${BANK.toLocaleString('uk-UA')} ₴</p>
    <p style="text-align:center;font-weight:700;margin:4px 0 0;color:#1f6f9f">🏙 Репутація району: ${Math.round(S.rep)}/100 ${repFace(S.rep)}</p>
    ${recs.length ? `<p style="text-align:center;font-weight:800;margin:6px 0 0;color:#8a5cd6">🎉 Новий рекорд: ${recs.map(k => REC_T[k][1].toLowerCase() + ' — ' + REC_T[k][2](REC[k])).join(' · ')}</p>` : ''}
    ${S.dayAch.length ? `<p style="text-align:center;font-weight:800;margin:6px 0 0;color:#b07b00">🏅 Нові нагороди: ${S.dayAch.map(esc).join(', ')}</p>` : ''}
@@ -2392,9 +2439,9 @@ function updateVan(dt) {
   // кермо: на швидкості менший кут і повільніше, перекладання в інший бік — швидше, саме вертається в центр
   const steerIn = (I.left ? 1 : 0) - (I.right ? 1 : 0);
   let vf0 = van.vx * f.x + van.vz * f.z;
-  const maxS = PH.steerMax / (1 + Math.abs(vf0) / 9);
+  const maxS = PH.steerMax / (1 + Math.abs(vf0) / 11);
   const target = steerIn * maxS;
-  const rate = !steerIn ? 4.2 : Math.sign(target) !== Math.sign(van.steer) && Math.abs(van.steer) > 0.02 ? 4.5 : 2.4 / (1 + Math.abs(vf0) / 25);
+  const rate = !steerIn ? 4.8 : Math.sign(target) !== Math.sign(van.steer) && Math.abs(van.steer) > 0.02 ? 5.5 : 3.2 / (1 + Math.abs(vf0) / 25);
   van.steer += Math.max(-rate * dt, Math.min(rate * dt, target - van.steer));
   // ---- модель «велосипеда»: шини передньої й задньої осі з насиченням, перенесення ваги, ручник блокує задні колеса
   const vmax = van.fuel <= 0 ? 3.5 : dirt ? PH.vmaxDirt + UP.engine * 1.5 : PH.vmax + UP.engine * 2.5, engA = PH.engine * (1 + 0.16 * UP.engine);
@@ -2415,7 +2462,7 @@ function updateVan(dt) {
     const hb = I.brake && !van.locked;
     if (hb) FxR = Math.abs(vx) > 0.4 ? -dir * mu * FzR * 0.75 : -vx * m / h * 0.5;
     // межа зчеплення (коло тертя): гальмо/газ «з'їдають» бічне зчеплення
-    const capF = mu * FzF * 1.2, capR = mu * FzR * 1.25;
+    const capF = mu * FzF * 1.3, capR = mu * FzR * 1.3;
     if (!hb) { FxF = Math.max(-capF * 0.8, Math.min(capF * 0.8, FxF)); FxR = Math.max(-capR * 0.8, Math.min(capR * 0.55, FxR)); }   // ABS і антипробуксовка
     else FxF = Math.max(-capF, Math.min(capF, FxF));
     const latF = Math.sqrt(Math.max(0, capF * capF - FxF * FxF)), latR = Math.sqrt(Math.max(0, capR * capR - FxR * FxR)) * (hb ? 0.5 : 1);
@@ -2423,7 +2470,8 @@ function updateVan(dt) {
     const ux = Math.max(Math.abs(vx), 0.5), sd = vx < 0 ? -1 : 1, st = van.steer * sd;
     const aF = Math.atan2(vy + A * w, ux) * sd - st, aR = Math.atan2(vy - Bb * w, ux) * sd;
     const tire = (al, cap, C) => -cap * Math.tanh(C * al / Math.max(cap, 1));
-    const FyF = tire(aF, latF, 9.5 * FzF) * sd, FyR = tire(aR, latR, 11 * FzR) * sd;
+    const kinF = hb ? 1 : Math.max(0, Math.min(1, (Math.abs(vx) - 1.2) / 3));   // на рушанні шини не «тормозять» вивернутими колесами
+    const FyF = tire(aF, latF, 9.5 * FzF) * sd * kinF, FyR = tire(aR, latR, 11 * FzR) * sd * kinF;
     slipR = Math.abs(aR) * Math.abs(vx);
     const cs = Math.cos(van.steer), sn = Math.sin(van.steer);
     const drag = 0.0022 * vx * Math.abs(vx) * m + (inP >= 0 ? vx * 1.4 * m : 0) + (vx > vmax ? (vx - vmax) * 1.5 * m : 0);
@@ -2555,7 +2603,7 @@ function collideBox(x, z, h, hw, hl, onHit) {
 function collideDynamic() {
   for (const c of traffic) {
     const p = c.g.position;
-    collideBox(p.x, p.z, c.g.rotation.y, 0.95, 2.2, imp => { c.stun = 1.5; c.cur = 0; if (imp > 3) toast('💥 Дотримуйтесь дистанції!', 'carbump', 3); });
+    collideBox(p.x, p.z, c.g.rotation.y, 0.95, 2.2, imp => { c.stun = 1.5; c.cur = 0; if (imp > 3.5) fine(150 + imp * 45, '💥 ДТП! Відшкодування водієві', 'car'); });
   }
   if (S.ev && S.ev.k === 'tractor' && EV.g) collideBox(EV.g.position.x, EV.g.position.z, EV.g.rotation.y, 1.25, 1.9);
   for (const r of remVis()) collideBox(r.V.grp.position.x, r.V.grp.position.z, r.V.grp.rotation.y, 1.05, 2.9);
@@ -2661,6 +2709,22 @@ function updateTraffic(dt) {
 }
 function confetti(x, z) { burst(tmp.set(x, 2, z), ['#f5d33a', '#5cb3e6', '#e0453a', '#ffffff', '#39a86a'], 50, 5, 9, 7, 1, 1.6); }
 // маркер над офісом, коли там чекають мої коробки
+// наїзд на пішохода: штраф, людина відскакує й більше не хоче перевірятись
+function pedHits(t) {
+  if (S.mode !== 'drive' || Math.abs(van.speed) < 2.5) return;
+  const f = fwd();
+  for (const p of peds) {
+    if (!p.g.visible || (p.hitT || 0) > t) continue;
+    const dx = p.g.position.x - van.pos.x, dz = p.g.position.z - van.pos.z; if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
+    const la = dx * f.x + dz * f.z, lt = Math.abs(dx * f.z - dz * f.x);
+    if (Math.abs(la) < 2.9 && lt < 1.25) {
+      p.hitT = t + 4; const kmh = Math.abs(van.speed) * 3.6;
+      fine(400 + kmh * 18, '🚑 Збили пішохода! Відшкодування', 'ped' + peds.indexOf(p));
+      repAdd(-3); S.shake = 0.5; van.vx *= 0.6; van.vz *= 0.6;
+      if (NET.role !== 'guest') { p.s -= p.dir * 4; if (p.flagged) flag(p, false); p.cool = S.time + 60; if (p.state === 'toVan') p.state = 'leave'; }
+    }
+  }
+}
 function updateOffice(t) {
   const n = S.mode === 'title' ? 0 : S.orders.filter(o => o.state === 'office' && ownerOk(o, NET.me)).length;
   if (n && !OFFICE.mk) OFFICE.mk = deliveryMarker(OFFICE.x, OFFICE.z, true);
@@ -3003,7 +3067,7 @@ function onNet(m) {
     case 'result': { const r = NET.remotes[m.f]; applyOutcome(m.o, (r && r.d) || { x: 0, z: 0, h: 0 }, r ? r.name : 'Напарник', m.f); break; }
     case 'refuse': { const p = peds[m.pid]; if (p) { flag(p, false); p.cool = S.time + 30; repAdd(-2); } break; }
     case 'horn': { const n = hornAt(m.x, m.z, m.u); if (n) netSend({ t: 'toast', to: m.f, text: `👀 Зацікавилось людей: ${n}` }); break; }
-    case 'spend': S.money = Math.max(0, S.money - m.v); break;
+    case 'spend': S.money -= Math.max(0, Math.min(5000, +m.v || 0)); break;
   }
 }
 function netQuit() {
@@ -3295,7 +3359,7 @@ function loop() {
     if (S.mode === 'drive') { S.cleanT += dt; if (S.cleanT > S.bestClean) S.bestClean = S.cleanT; }
     if (S.mode === 'drive') near = findNear();
   }
-  netTick(dt, t); updateOffice(t);
+  netTick(dt, t); updateOffice(t); pedHits(t);
   updateArrow(t); updateLight(); updateEmotes(dt); updateSmoke(dt, t); updateTLights(S.time + 1000); updateHoliday(dt); updateWaypoints(t);
   if (RACE.g) { RACE.g.children[2].position.y = 6.5 + Math.sin(t * 3) * 0.3; RACE.g.children[1].scale.setScalar(1 + Math.sin(t * 4) * 0.05); }
   // підказка
