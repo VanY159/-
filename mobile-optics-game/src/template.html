@@ -19,6 +19,20 @@ html,body{margin:0;height:100%;overflow:hidden;background:#cfd8e0;font-family:'M
 #stats .bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--yellow));transition:width .4s}
 #menuBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;width:46px;height:46px;border-radius:14px;border:0;background:rgba(255,255,255,.92);box-shadow:0 6px 20px rgba(20,40,60,.18);font-size:24px;font-weight:900;color:var(--ink);pointer-events:auto;cursor:pointer}
 #menuBtn:active{transform:scale(.94)}
+#emoBtn{pointer-events:auto;position:absolute;top:calc(64px + env(safe-area-inset-top));left:10px;width:46px;height:46px;border-radius:14px;border:0;background:rgba(255,255,255,.92);box-shadow:0 6px 20px rgba(20,40,60,.18);font-size:22px;cursor:pointer;display:none;-webkit-tap-highlight-color:transparent}
+#emoBar{pointer-events:auto;z-index:3;position:absolute;top:calc(64px + env(safe-area-inset-top));left:62px;display:none;gap:6px;background:rgba(255,255,255,.95);padding:5px;border-radius:16px;box-shadow:0 6px 20px rgba(20,40,60,.18)}
+#emoBar button{width:42px;height:42px;border:0;border-radius:12px;background:#eef5fa;font-size:22px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#emoBar button:active,#emoBtn:active{transform:scale(.92)}
+#menu .swatches{display:flex;flex-wrap:wrap;gap:8px}
+#menu .swatches button{width:40px;height:40px;border-radius:12px;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.15);cursor:pointer}
+#menu .swatches button.sel{border-color:#1f2b36;transform:scale(1.08)}
+#menu .up{display:flex;align-items:center;gap:10px;background:#fff;border-radius:12px;padding:8px 10px;box-shadow:0 2px 8px rgba(0,0,0,.06);margin-bottom:8px}
+#menu .up .t{flex:1;min-width:0;font-weight:800;font-size:14px;line-height:1.25}
+#menu .up .t small{display:block;font-weight:600;color:#6b7a86;font-size:12px}
+#menu .up .lv{color:#f2b600;letter-spacing:1px;font-size:12px}
+#menu .up button{border:0;border-radius:10px;padding:9px 10px;font:inherit;font-size:13px;font-weight:900;background:var(--yellow);color:var(--ink);cursor:pointer;white-space:nowrap;min-height:40px}
+#menu .up button:disabled{background:#e3e9ee;color:#8a98a3;cursor:default}
+#menu .bank{font-size:15px;font-weight:900;color:#1a7f3c;margin-bottom:8px}
 #minimap{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px;width:150px;height:150px;border-radius:14px;border:3px solid #fff;box-shadow:0 6px 20px rgba(20,40,60,.25)}
 #orders{position:absolute;top:calc(170px + env(safe-area-inset-top));right:10px;width:150px;padding:6px 10px;font-size:12px;font-weight:700;display:none}
 #orders .o{display:flex;justify-content:space-between;gap:4px;padding:2px 0}#orders .o+.o{border-top:1px solid #e6ecf0}
@@ -133,6 +147,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
   .card .top h1{font-size:22px}
   #speedo{left:14px;transform:none;bottom:calc(112px + env(safe-area-inset-bottom));padding:4px 12px;min-width:70px}#speedo b{font-size:22px}
   #toast{top:calc(120px + env(safe-area-inset-top))}
+  #emoBar{flex-direction:column;left:10px;top:calc(116px + env(safe-area-inset-top))}
 }
 </style>
 </head>
@@ -141,9 +156,11 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
 
 <div id="hud">
   <button id="menuBtn" aria-label="Меню">☰</button>
+  <button id="emoBtn" aria-label="Реакції">😀</button>
+  <div id="emoBar"><button data-e="📯" title="Посигналити друзям">📯</button><button data-e="👍">👍</button><button data-e="😂">😂</button><button data-e="🔥">🔥</button><button data-e="💨">💨</button></div>
   <div id="stats" class="panel">
     <div class="money">₴ <span id="sMoney">0</span></div>
-    <div class="row"><span id="cTime">09:00</span> · 📦 <span id="cGoal">0/6</span></div>
+    <div class="row"><span id="cDay">Д1</span> <span id="cWx">❄️</span> · <span id="cTime">09:00</span> · 📦 <span id="cGoal">0/6</span></div>
     <div class="bar"><b id="cBar"></b></div>
   </div>
   <canvas id="minimap" width="300" height="300"></canvas>
@@ -181,7 +198,7 @@ button.ghost{display:block;width:100%;margin-top:8px;border:none;background:none
       <div class="namerow"><label for="pName">👤 Твоє ім’я</label><input id="pName" maxlength="14" placeholder="Напр. Оля" autocomplete="nickname" enterkeyhint="done"></div>
       <button class="primary" id="btnStart">Грати самому 🚐</button>
       <div class="coop">
-        <div class="coop-h">👥 Кооператив — удвох на двох бусах</div>
+        <div class="coop-h">👥 Кооператив — до 8 гравців, у кожного свій бус</div>
         <button class="sec" id="btnHost">Створити гру й отримати код</button>
         <div class="joinrow"><input id="joinCode" placeholder="Код друга" maxlength="6" autocomplete="off" autocapitalize="characters"><button class="sec" id="btnJoin">Приєднатися</button></div>
         <div id="netStatus"></div>
