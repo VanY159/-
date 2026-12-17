@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
 import MODELS_GLB from './assets/models.glb';
+import { genCity } from './city.js';
 // публічна збірка (посилання на claude.ai): без реальних контактів, кооператив через кімнату сторінки
 const PUB = __PUBLIC__;   // задається в build.mjs
 // ---------------------------------------------------------------- тексти бренду (публічна збірка — без реальних контактів)
@@ -21,15 +22,11 @@ const B = __PUBLIC__ ? {
 //  МОБІЛЬНА ОПТИКА — 3D гра
 // ============================================================
 
-const CELL = 50, N = 9, HALF = N * CELL / 2, WALK = 17.3, WORLD = N * CELL + 100, EDGE = HALF + 30;
+const WORLD = 600;   // квадрат землі міста (місто кругле, радіус ~275 м)
 const DAY_LEN = 760;      // секунд реального часу на робочий день 09:00–18:00
 const MAKE_TIME = 25;     // «виготовимо за 1 день» (ігрові секунди)
 const dayLen = d => Math.max(560, DAY_LEN - (d - 1) * 20);   // кожен день трохи коротший
 const dayGoal = d => Math.min(14, 5 + d);                     // і план більший
-const blockC = i => -HALF + (i + 0.5) * CELL;
-const roadC = k => -HALF + k * CELL;
-const isDirt = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > HALF - CELL + 3;
-const isVillage = (i, j) => i === 0 || j === 0 || i === N - 1 || j === N - 1;
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 let seed = 20261216;
@@ -327,25 +324,40 @@ function paintVan(V, ci, sk = 0) {
 }
 
 // ---------------------------------------------------------------- world: план міста
-// Сітка N×N кварталів: зовнішнє кільце — села, всередині — місто з особливими місцями.
-const colliders = [];   // {x0,x1,z0,z1} — прямокутники; {cx,cz,r} — кола (дерева, стовпи)
+// Органічне місто (src/city.js): площа-кільце з ялинкою, хвилястий бульвар, вигнуті проспекти й вулиці,
+// замерзла річка з мостами, села на околицях. Генерація детермінована — у всіх гравців однакова.
+const CITY = genCity(srand);
+const colliders = [];   // {x0,x1,z0,z1} — прямокутники; {o:1,cx,cz,hw,hd,ry} — повернуті; {cx,cz,r} — кола
 const puddles = [];     // {x,z,r}
-const iceZones = [];    // {x,z,r} — лід (ковзанка, озеро): бус ковзає
-const HQ = { i: 4, j: 4 }, WASH = { i: 5, j: 4 };
-const KIND = {
-  '4,4': 'hq', '5,4': 'wash', '3,4': 'square', '2,2': 'park', '6,6': 'stadium', '6,2': 'church', '2,6': 'school',
-  '4,6': 'market', '1,4': 'gas', '4,2': 'hospital', '7,7': 'factory', '6,4': 'park2',
-  '0,0': 'farm', '8,8': 'lake', '0,8': 'forest', '8,0': 'mill',
-};
-const kindOf = (i, j) => KIND[i + ',' + j] || (isVillage(i, j) ? 'village' : 'city');
+const iceZones = [];    // {x,z,r} — лід (ковзанка, озеро, річка): бус ковзає
+const PLACE = {}; for (const p of CITY.places) PLACE[p.k] = p;
+const isVillage = i => !!(CITY.zones[i] && CITY.zones[i].vill);   // i — район (зона)
+const isDirt = (x, z) => CITY.surf(x, z) < 2 || CITY.surf(x, z) === 4;   // не асфальт і не тротуар
 const PLACES = { hq: 'Офіс', wash: 'Автомийка', square: 'Площа з ялинкою', park: 'Парк і ковзанка', park2: 'Сквер', stadium: 'Стадіон', church: 'Церква', school: 'Школа', market: 'Ринок', gas: 'АЗС', hospital: 'Лікарня', factory: 'Завод', farm: 'Ферма', lake: 'Озеро', forest: 'Ліс', mill: 'Млин' };
-const addBox = (x, z, w, d) => colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
-const addCircle = (x, z, r) => colliders.push({ cx: x, cz: z, r });
+// «ділянка»: будівники місць працюють у локальних координатах (0,0 — центр, +z — до вулиці), а це переводить у світ
+const XF = { on: false, x: 0, z: 0, ry: 0, c: 1, s: 0, m: new THREE.Matrix4() };
+function xfSet(x, z, ry) { XF.on = true; XF.x = x; XF.z = z; XF.ry = ry; XF.c = Math.cos(ry); XF.s = Math.sin(ry); XF.m.makeRotationY(ry).setPosition(x, 0, z); }
+function xfOff() { XF.on = false; }
+const xp = (a, b) => XF.on ? [XF.x + a * XF.c + b * XF.s, XF.z - a * XF.s + b * XF.c] : [a, b];
+function xfObj(o) { if (!XF.on) return o; const [x, z] = xp(o.position.x, o.position.z); o.position.x = x; o.position.z = z; o.rotation.order = 'YXZ'; o.rotation.y += XF.ry; return o; }
+function addCol(c) {
+  if (XF.on) {
+    if (c.r) { const [x, z] = xp(c.cx, c.cz); c = { ...c, cx: x, cz: z }; }
+    else if (c.o) { const [x, z] = xp(c.cx, c.cz); c = { ...c, cx: x, cz: z, ry: c.ry + XF.ry }; }
+    else { const [x, z] = xp((c.x0 + c.x1) / 2, (c.z0 + c.z1) / 2); c = { o: 1, cx: x, cz: z, hw: (c.x1 - c.x0) / 2, hd: (c.z1 - c.z0) / 2, ry: XF.ry, car: c.car }; }
+  }
+  if (c.o) { c.c = Math.cos(c.ry); c.s = Math.sin(c.ry); }
+  colliders.push(c); return c;
+}
+const addBox = (x, z, w, d, ry = 0) => addCol(ry ? { o: 1, cx: x, cz: z, hw: w / 2, hd: d / 2, ry } : { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+const addCircle = (x, z, r) => addCol({ cx: x, cz: z, r });
+const obbC = (cx, cz, hw, hd, ry, car) => { const c = { o: 1, cx, cz, hw, hd, ry, car, c: Math.cos(ry), s: Math.sin(ry) }; return c; };
 
 // ---------------------------------------------------------------- статичні деталі пакуються в кілька великих мешів (менше викликів малювання)
 const BATCH = new Map();
-const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const _m4 = new THREE.Matrix4(), _m4b = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 function putM(geo, mat, matrix, shadow = true) {
+  if (XF.on) matrix = _m4b.multiplyMatrices(XF.m, matrix);
   const ch = Math.floor((matrix.elements[12] + WORLD / 2) / 140) + '_' + Math.floor((matrix.elements[14] + WORLD / 2) / 140);
   const key = mat.uuid + (shadow ? 's' : 'n') + ch; let b = BATCH.get(key);
   if (!b) BATCH.set(key, b = { mat, shadow, geos: [] });
@@ -398,77 +410,81 @@ const NIGHT_EXTRA = [MAT.shopGlass, MAT.flood];
 // ---------------------------------------------------------------- world: ground (текстура землі)
 const gpx = x => (x + WORLD / 2) / WORLD * 2048;
 const [gC, gG] = cv(2048, 2048);
+// малюнок «підлоги» особливого місця в його локальних координатах (g уже повернутий і масштабований)
+function drawPlot(g, k, R) {
+  if (k === 'park' || k === 'park2') {
+    R(0, 0, 36, 36, '#eef2ee');
+    g.strokeStyle = '#c7c2b6'; g.lineWidth = 3; g.beginPath(); g.moveTo(-17, -17); g.lineTo(17, 17); g.moveTo(17, -17); g.lineTo(-17, 17); g.stroke();
+  } else if (k === 'square') {
+    g.fillStyle = '#c9c3b6'; g.beginPath(); g.arc(0, 0, 21.5, 0, 7); g.fill();
+    for (let a = -20; a <= 20; a += 2) for (let b = -20; b <= 20; b += 2) if ((a + b) % 4 === 0 && a * a + b * b < 400) R(a, b, 1.9, 1.9, 'rgba(150,140,125,.35)');
+    g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 0.6; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 21.2, 0, 7); g.stroke();
+  } else if (k === 'stadium') {
+    R(0, 0, 36, 36, '#b8bcc0'); R(0, 0, 32, 22, '#f3f6f3'); g.strokeStyle = '#d24a3a'; g.lineWidth = 0.5; g.strokeRect(-15, -10, 30, 20);
+    g.beginPath(); g.moveTo(0, -10); g.lineTo(0, 10); g.stroke(); g.beginPath(); g.arc(0, 0, 3, 0, 7); g.stroke();
+  } else if (k === 'gas' || k === 'market' || k === 'wash' || k === 'hq' || k === 'hospital' || k === 'factory') {
+    R(0, 0, 38, 38, '#8f949a');
+    if (k === 'gas' || k === 'hq' || k === 'hospital') { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 0.5; for (let t = -12; t <= 12; t += 4) { g.beginPath(); g.moveTo(t, 4); g.lineTo(t, 12); g.stroke(); } }
+  } else if (k === 'school' || k === 'church') {
+    R(0, 0, 38, 38, '#a3a8ad'); if (k === 'school') R(8, 8, 13, 13, '#eef2ee');
+  } else if (k === 'lake') {
+    for (let q = 0; q < 30; q++) { g.fillStyle = 'rgba(250,250,250,.75)'; g.beginPath(); g.ellipse(sr(-18, 18), sr(-18, 18), sr(2, 7), sr(1, 3), sr(0, 3), 0, 7); g.fill(); }
+  } else {
+    R(0, 0, 36, 36, '#a9b28e');
+    for (let q = 0; q < 40; q++) { g.fillStyle = 'rgba(250,250,250,.75)'; g.beginPath(); g.ellipse(sr(-18, 18), sr(-18, 18), sr(2, 7), sr(1, 3), sr(0, 3), 0, 7); g.fill(); }
+  }
+}
+// зсунута вбік полілінія (для узбіч, розмітки, тротуарів)
+function offsetLine(e, o, s0 = 0, s1 = e.len) { const out = []; for (let s = s0; s <= s1 + 0.01; s += 2) { const q = CITY.at(e.line, Math.min(s, s1)); out.push([q.x - q.dz * o, q.z + q.dx * o]); } return out; }
 (function drawGround() {
   const g = gG, s = 2048 / WORLD;
   g.fillStyle = '#d9ded9'; g.fillRect(0, 0, 2048, 2048);
   for (let k = 0; k < 1400; k++) { g.fillStyle = srand() < 0.5 ? 'rgba(160,170,140,.35)' : 'rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(sr(0, 2048), sr(0, 2048), sr(4, 30), sr(3, 14), sr(0, 3), 0, 7); g.fill(); }
-  const R = (x, z, w, d, col) => { g.fillStyle = col; g.fillRect(gpx(x - w / 2), gpx(z - d / 2), w * s, d * s); };
-  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-    const cx = blockC(i), cz = blockC(j), k = kindOf(i, j);
-    if (isVillage(i, j)) {
-      g.fillStyle = k === 'lake' ? '#e4edf0' : '#a9b28e'; g.fillRect(gpx(cx - 19), gpx(cz - 19), 38 * s, 38 * s);
-      for (let q = 0; q < 40; q++) { g.fillStyle = 'rgba(250,250,250,.75)'; g.beginPath(); g.ellipse(gpx(cx + sr(-18, 18)), gpx(cz + sr(-18, 18)), sr(5, 22), sr(3, 10), sr(0, 3), 0, 7); g.fill(); }
-      continue;
-    }
-    // тротуар
-    R(cx, cz, 38, 38, '#b8bcc0');
-    for (let t = -18; t <= 18; t += 2) { g.fillStyle = 'rgba(90,95,100,.12)'; g.fillRect(gpx(cx - 19), gpx(cz + t), 38 * s, 1); g.fillRect(gpx(cx + t), gpx(cz - 19), 1, 38 * s); }
-    if (k === 'park' || k === 'park2') {
-      R(cx, cz, 31, 31, '#eef2ee');
-      g.strokeStyle = '#c7c2b6'; g.lineWidth = 3 * s; g.beginPath(); g.moveTo(gpx(cx - 15), gpx(cz - 15)); g.lineTo(gpx(cx + 15), gpx(cz + 15)); g.moveTo(gpx(cx + 15), gpx(cz - 15)); g.lineTo(gpx(cx - 15), gpx(cz + 15)); g.stroke();
-    } else if (k === 'square') {
-      R(cx, cz, 34, 34, '#c9c3b6');
-      for (let a = -16; a <= 16; a += 2) for (let b = -16; b <= 16; b += 2) if ((a + b) % 4 === 0) R(cx + a, cz + b, 1.9, 1.9, 'rgba(150,140,125,.35)');
-      g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; g.beginPath(); g.arc(gpx(cx), gpx(cz), 9 * s, 0, 7); g.stroke();
-    } else if (k === 'stadium') {
-      R(cx, cz, 32, 22, '#f3f6f3'); g.strokeStyle = '#d24a3a'; g.lineWidth = 2; g.strokeRect(gpx(cx - 15), gpx(cz - 10), 30 * s, 20 * s);
-      g.beginPath(); g.moveTo(gpx(cx), gpx(cz - 10)); g.lineTo(gpx(cx), gpx(cz + 10)); g.stroke(); g.beginPath(); g.arc(gpx(cx), gpx(cz), 3 * s, 0, 7); g.stroke();
-    } else if (k === 'gas' || k === 'market' || k === 'wash' || k === 'hq') {
-      R(cx, cz, 34, 34, '#8f949a');
-      if (k === 'gas' || k === 'hq') { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2; for (let t = -12; t <= 12; t += 4) { g.beginPath(); g.moveTo(gpx(cx + t), gpx(cz + 4)); g.lineTo(gpx(cx + t), gpx(cz + 12)); g.stroke(); } }
-    } else if (k === 'school') {
-      R(cx, cz, 31, 31, '#a3a8ad'); R(cx + 8, cz + 8, 13, 13, '#eef2ee');
-    } else {
-      R(cx, cz, 31, 31, '#a3a8ad');
-      g.strokeStyle = 'rgba(80,85,90,.18)'; g.lineWidth = 1;
-      for (let t = -15; t <= 15; t += 1.5) { g.beginPath(); g.moveTo(gpx(cx - 15.5), gpx(cz + t)); g.lineTo(gpx(cx + 15.5), gpx(cz + t)); g.stroke(); }
-    }
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 5; g.strokeRect(gpx(cx - 18.8), gpx(cz - 18.8), 37.6 * s, 37.6 * s);
+  const path = (pl) => { g.beginPath(); pl.forEach(([x, z], k) => k ? g.lineTo(gpx(x), gpx(z)) : g.moveTo(gpx(x), gpx(z))); };
+  const stroke = (pl, w, col, dash) => { g.strokeStyle = col; g.lineWidth = w * s; g.lineJoin = g.lineCap = 'round'; g.setLineDash(dash || []); path(pl); g.stroke(); g.setLineDash([]); };
+  const E = CITY.edges, asph = E.filter(e => e.type === 'asph'), dirt = E.filter(e => e.type !== 'asph');
+  // села: протоптані подвір'я навколо хат
+  for (const l of CITY.lots) if (l.type === 'house') { g.fillStyle = 'rgba(169,178,142,.55)'; g.beginPath(); g.arc(gpx(l.x), gpx(l.z), 9 * s, 0, 7); g.fill(); }
+  // тротуари (світла плитка) вздовж міських вулиць
+  for (const e of asph) stroke(e.pts, e.w + 9.2, '#b8bcc0');
+  for (const e of asph) stroke(e.pts, e.w + 9.2, 'rgba(255,255,255,.0)');
+  // річка: замерзла, зі сніговими берегами
+  stroke(CITY.river.pts, CITY.river.w + 5, '#e9eef0'); stroke(CITY.river.pts, CITY.river.w + 1.2, '#9fb3bd'); stroke(CITY.river.pts, CITY.river.w, '#cfe3ee');
+  for (let k = 0; k < 160; k++) { const q = CITY.at(CITY.river, sr(0, CITY.river.cum[CITY.river.cum.length - 1])); g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = sr(0.3, 1.2) * s; g.beginPath(); const a = sr(0, 3); g.moveTo(gpx(q.x + sr(-5, 5)), gpx(q.z + sr(-5, 5))); g.lineTo(gpx(q.x + Math.cos(a) * sr(2, 7)), gpx(q.z + Math.sin(a) * sr(2, 7))); g.stroke(); }
+  // ділянки особливих місць
+  for (const P of CITY.places) {
+    g.save(); g.translate(gpx(P.x), gpx(P.z)); g.rotate(-(P.ry + (P.k === 'wash' ? Math.PI / 2 : 0))); g.scale(s, s);
+    drawPlot(g, P.k, (x, z, w, d, col) => { g.fillStyle = col; g.fillRect(x - w / 2, z - d / 2, w, d); });
+    g.restore();
   }
+  // проїзд від вулиці до ділянки
+  for (const P of CITY.places) if (P.k !== 'square') stroke([[P.rx, P.rz], [P.ax + (P.ax - P.rx) * 0.15, P.az + (P.az - P.rz) * 0.15]], 12, '#8f949a');
   // дороги
-  const seg = (x0, z0, x1, z1) => {
-    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; const dirt = isDirt(mx, mz);
-    g.fillStyle = dirt ? '#7b5d40' : '#4b4f55';
-    g.fillRect(gpx(Math.min(x0, x1)), gpx(Math.min(z0, z1)), Math.abs(x1 - x0) * s, Math.abs(z1 - z0) * s);
-    if (dirt) for (let k = 0; k < 30; k++) { g.fillStyle = srand() < .5 ? 'rgba(60,42,28,.5)' : 'rgba(150,120,90,.4)'; g.beginPath(); g.ellipse(gpx(sr(Math.min(x0, x1), Math.max(x0, x1))), gpx(sr(Math.min(z0, z1), Math.max(z0, z1))), sr(3, 14), sr(2, 6), sr(0, 3), 0, 7); g.fill(); }
-    else for (let k = 0; k < 10; k++) { g.fillStyle = srand() < .5 ? 'rgba(30,32,36,.25)' : 'rgba(110,115,120,.2)'; g.beginPath(); g.ellipse(gpx(sr(Math.min(x0, x1), Math.max(x0, x1))), gpx(sr(Math.min(z0, z1), Math.max(z0, z1))), sr(1, 5), sr(1, 3), sr(0, 3), 0, 7); g.fill(); }
-  };
-  for (let k = 0; k <= N; k++) {
-    const r = roadC(k);
-    for (let m = 0; m < N; m++) { const a = roadC(m) + 6, b = roadC(m + 1) - 6; seg(r - 6, a, r + 6, b); seg(a, r - 6, b, r + 6); }
-    for (let m = 0; m <= N; m++) seg(r - 6, roadC(m) - 6, r + 6, roadC(m) + 6);
-  }
-  // розмітка, колії, пішохідні переходи
-  for (let k = 0; k <= N; k++) {
-    const r = roadC(k);
-    for (let m = 0; m < N; m++) {
-      const a = roadC(m) + 7, b = roadC(m + 1) - 7;
-      for (const vert of [true, false]) {
-        const mid = (a + b) / 2, dirt = vert ? isDirt(r, mid) : isDirt(mid, r);
-        if (dirt) {
-          g.strokeStyle = 'rgba(55,38,25,.55)'; g.lineWidth = 7;
-          for (const o of [-3.8, -2, 2, 3.8]) { g.beginPath(); if (vert) { g.moveTo(gpx(r + o), gpx(a)); g.lineTo(gpx(r + o + sr(-.5, .5)), gpx(b)); } else { g.moveTo(gpx(a), gpx(r + o)); g.lineTo(gpx(b), gpx(r + o + sr(-.5, .5))); } g.stroke(); }
-          continue;
-        }
-        g.strokeStyle = '#e9ecef'; g.lineWidth = 3; g.setLineDash([16, 16]);
-        g.beginPath(); if (vert) { g.moveTo(gpx(r), gpx(a + 3)); g.lineTo(gpx(r), gpx(b - 3)); } else { g.moveTo(gpx(a + 3), gpx(r)); g.lineTo(gpx(b - 3), gpx(r)); }
-        g.stroke(); g.setLineDash([]);
-        // «зебра» біля перехресть
-        g.fillStyle = 'rgba(240,242,244,.9)';
-        for (const e of [a + 0.5, b - 2.5]) for (let o = -5; o <= 4; o += 1.6) { if (vert) g.fillRect(gpx(r + o), gpx(e), 0.8 * s, 2 * s); else g.fillRect(gpx(e), gpx(r + o), 2 * s, 0.8 * s); }
-        // стоп-лінія і сніг на узбіччі
-        g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 6;
-        for (const o of [-5.6, 5.6]) { g.beginPath(); if (vert) { g.moveTo(gpx(r + o), gpx(a)); g.lineTo(gpx(r + o), gpx(b)); } else { g.moveTo(gpx(a), gpx(r + o)); g.lineTo(gpx(b), gpx(r + o)); } g.stroke(); }
+  for (const e of dirt) stroke(e.pts, e.w + 1.5, '#a9b28e');
+  for (const e of dirt) stroke(e.pts, e.w, '#7b5d40');
+  for (const e of dirt) for (const o of [-1.9, 1.9]) stroke(offsetLine(e, o), 0.9, 'rgba(55,38,25,.55)');
+  for (const e of dirt) for (let k = 0; k < e.len / 3; k++) { const q = CITY.at(e.line, sr(0, e.len)); g.fillStyle = srand() < .5 ? 'rgba(60,42,28,.5)' : 'rgba(150,120,90,.4)'; g.beginPath(); g.ellipse(gpx(q.x + sr(-2, 2)), gpx(q.z + sr(-2, 2)), sr(1, 4) * s, sr(.6, 2) * s, sr(0, 3), 0, 7); g.fill(); }
+  for (const e of asph) stroke(e.pts, e.w + 0.7, 'rgba(240,242,244,.95)');   // бордюр зі снігом
+  for (const e of asph) stroke(e.pts, e.w, '#4b4f55');
+  for (const e of asph) for (let k = 0; k < e.len / 4; k++) { const q = CITY.at(e.line, sr(0, e.len)); g.fillStyle = srand() < .5 ? 'rgba(30,32,36,.25)' : 'rgba(110,115,120,.2)'; g.beginPath(); g.ellipse(gpx(q.x + sr(-e.w / 3, e.w / 3)), gpx(q.z + sr(-e.w / 3, e.w / 3)), sr(.3, 1.4) * s, sr(.3, .8) * s, sr(0, 3), 0, 7); g.fill(); }
+  // розмітка: осьова пунктиром, біля перехресть — суцільна, «зебри»
+  const NODES = CITY.nodes;
+  for (const e of asph) {
+    const cut0 = e.a >= 0 && !NODES[e.a].end ? e.w / 2 + 6 : 2, cut1 = e.b >= 0 && !NODES[e.b].end ? e.w / 2 + 6 : 2;
+    if (e.len - cut0 - cut1 < 4) continue;
+    if (e.w >= 9) {
+      stroke(offsetLine(e, 0, cut0 + 4, e.len - cut1 - 4), 0.22, '#e9ecef', [3 * s, 3 * s]);
+      stroke(offsetLine(e, 0, cut0, cut0 + 4), 0.22, '#e9ecef'); stroke(offsetLine(e, 0, e.len - cut1 - 4, e.len - cut1), 0.22, '#e9ecef');
+    }
+    if (e.w >= 11) for (const o of [-1, 1]) stroke(offsetLine(e, o * (e.w / 2 - 0.7), cut0, e.len - cut1), 0.16, 'rgba(240,242,244,.8)');
+    // зебри перед вузлами
+    for (const [sAt, nd] of [[cut0 - 2.2, e.a], [e.len - cut1 + 2.2, e.b]]) {
+      if (nd < 0 || NODES[nd].end || e.name === 'Кільце на площі') continue;
+      const q = CITY.at(e.line, sAt); g.fillStyle = 'rgba(240,242,244,.9)';
+      for (let o = -e.w / 2 + 0.8; o <= e.w / 2 - 0.8; o += 1.3) {
+        const x = q.x - q.dz * o, z = q.z + q.dx * o;
+        g.save(); g.translate(gpx(x), gpx(z)); g.rotate(Math.atan2(q.dz, q.dx)); g.fillRect(-1.3 * s, -0.32 * s, 2.6 * s, 0.64 * s); g.restore();
       }
     }
   }
@@ -479,25 +495,35 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
 const field = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ color: '#d5dad3', roughness: 1 }));
 field.rotation.x = -Math.PI / 2; field.position.y = -0.05; scene.add(field);
 
-// бордюри вздовж міських кварталів
-for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) {
-  const cx = blockC(i), cz = blockC(j);
-  for (const s of [-1, 1]) { put(GEO.box, MAT.concrete, cx + s * 19, 0.08, cz, 0, 0.3, 0.16, 38, 0, 0, false); put(GEO.box, MAT.concrete, cx, 0.08, cz + s * 19, 0, 38, 0.16, 0.3, 0, 0, false); }
+// бордюри вздовж міських вулиць (крім перехресть)
+for (const e of CITY.edges) {
+  if (e.type !== 'asph') continue;
+  const nA = e.a >= 0 && !CITY.nodes[e.a].end, nB = e.b >= 0 && !CITY.nodes[e.b].end;
+  for (const sd of [-1, 1]) for (let s = 0; s < e.len - 3; s += 3) {
+    if ((nA && s < e.w / 2 + 5) || (nB && s > e.len - e.w / 2 - 8)) continue;
+    const q = CITY.at(e.line, s + 1.5), x = q.x - q.dz * sd * (e.w / 2 + 0.15), z = q.z + q.dx * sd * (e.w / 2 + 0.15);
+    if (CITY.surf(x, z) === 4 || Math.hypot(x, z) > 252) continue;
+    if (CITY.places.some(P => P.k !== 'square' && Math.hypot(P.ax - x, P.az - z) < 7.5)) continue;
+    put(GEO.box, MAT.concrete, x, 0.08, z, Math.atan2(q.dx, q.dz), 0.3, 0.16, 3.05, 0, 0, false);
+  }
 }
 
 // калюжі на ґрунтових дорогах
 const puddleMat = new THREE.MeshStandardMaterial({ color: '#5d5448', roughness: 0.05, metalness: 0.55 });
-for (let k = 0; k < 80; k++) {
-  let x, z;
-  for (let tries = 0; tries < 50; tries++) {
-    const kk = Math.floor(sr(0, N + 1)), along = sr(-HALF, HALF);
-    const vert = srand() < .5; x = vert ? roadC(kk) + sr(-4, 4) : along; z = vert ? along : roadC(kk) + sr(-4, 4);
-    if (isDirt(x, z)) break;
+{
+  const D = CITY.edges.filter(e => e.type !== 'asph');
+  for (let k = 0; k < 40 && D.length; k++) {
+    const e = D[Math.floor(srand() * D.length)], q = CITY.at(e.line, sr(4, e.len - 4)), o = sr(-2, 2), x = q.x - q.dz * o, z = q.z + q.dx * o;
+    const r = sr(1.2, 2.6);
+    put(GEO.disc, puddleMat, x, 0.03, z, sr(0, 3), r * 2 * sr(1, 1.6), 1, r * 2, 0, 0, false);
+    puddles.push({ x, z, r: r * 1.1 });
   }
-  if (!isDirt(x, z)) continue;
-  const r = sr(1.4, 3.2);
-  put(GEO.disc, puddleMat, x, 0.03, z, sr(0, 3), r * 2 * sr(1, 1.6), 1, r * 2, 0, 0, false);
-  puddles.push({ x, z, r: r * 1.1 });
+}
+// лід на річці (крім мостів) — бус ковзає
+for (let s = 4; s < CITY.river.cum[CITY.river.cum.length - 1] - 4; s += 6) {
+  const q = CITY.at(CITY.river, s); if (Math.hypot(q.x, q.z) > 285) continue;
+  if (CITY.bridges.some(b => Math.hypot(b.x - q.x, b.z - q.z) < b.w / 2 + 5)) continue;
+  iceZones.push({ x: q.x, z: q.z, r: CITY.river.w / 2 + 0.5 });
 }
 
 // ---------------------------------------------------------------- world: buildings
@@ -551,11 +577,11 @@ function building(x, z, w, d, h, ti, opts = {}) {
   addBox(x, z, w, d);
 }
 // вітрини й балкони на сторонах, що дивляться на вулицю
-function facade(x, z, w, d, h, cx, cz) {
-  const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function facade(x, z, w, d, h, cx, cz, only) {
+  const sides = only || [[1, 0], [-1, 0], [0, 1], [0, -1]];
   for (const [sx, sz] of sides) {
     const fx = x + sx * w / 2, fz = z + sz * d / 2, len = sx ? d : w;
-    if (Math.abs((sx ? fx - cx : fz - cz)) < 9) continue;   // сторона всередині кварталу
+    if (!only && Math.abs((sx ? fx - cx : fz - cz)) < 9) continue;   // сторона всередині кварталу
     const ry = sx ? (sx > 0 ? Math.PI / 2 : -Math.PI / 2) : (sz > 0 ? 0 : Math.PI);
     const ox = sx * 0.04, oz = sz * 0.04;
     if (srand() < 0.75 && len > 7) {
@@ -586,7 +612,7 @@ function sign(text, w, h, bg, fg, sub) {
   if (sub) { g.font = `700 ${c.height * 0.2}px ${FONT}`; g.fillText(sub, c.width / 2, c.height * 0.8); }
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex(c), roughness: .5, emissive: '#ffffff', emissiveIntensity: 0.12, emissiveMap: tex(c) }));
 }
-function addSign(text, w, h, bg, fg, x, y, z, ry, sub) { const s = sign(text, w, h, bg, fg, sub); s.position.set(x, y, z); s.rotation.y = ry; scene.add(s); return s; }
+function addSign(text, w, h, bg, fg, x, y, z, ry, sub) { const s = sign(text, w, h, bg, fg, sub); s.position.set(x, y, z); s.rotation.y = ry; xfObj(s); scene.add(s); return s; }
 
 // дерева, ялинки, лавки, смітники — тверді (з колайдерами)
 const barkMat = MAT.bark, firMat = MAT.fir, fenceMat = MAT.fence;
@@ -627,7 +653,7 @@ function busStop(x, z, ry) {
   for (const o of [-1.7, 1.7]) put(GEO.box, MAT.metal, x + c * o, 1.3, z - s * o, ry, 0.08, 2.6, 0.08);
   put(GEO.box, MAT.bench, x - s * 0.45, 0.5, z - c * 0.45, ry, 2.4, 0.08, 0.4);
   put(GEO.plane, STOP_SIGN, x + c * 1.95, 2.3, z - s * 1.95, ry + Math.PI / 2, 0.6, 0.6, 1, 0, 0, false);
-  colliders.push(Math.abs(s) > 0.5 ? { x0: x - 0.9, x1: x + 0.9, z0: z - 1.9, z1: z + 1.9 } : { x0: x - 1.9, x1: x + 1.9, z0: z - 0.9, z1: z + 0.9 });
+  addCol({ o: 1, cx: x, cz: z, hw: 1.9, hd: 0.9, ry });
 }
 const STOP_SIGN = signMat('🚌', '#1f6fb0', '#ffffff', 128, 128);
 const houseRoof = [M('#4b4f57', { roughness: .8 }), M('#7a3b2e', { roughness: .8 }), M('#2f5d74', { roughness: .8 })];
@@ -649,7 +675,7 @@ function house(x, z, ry = 0) {
   put(GEO.box, MAT.wood, x, 1.0, z + D / 2 + 0.03, 0, 1.0, 2.0, 0.06, 0, 0, false);
   const chx = x + W * 0.25, chz = z - D * 0.15;
   put(GEO.box, MAT.plinth, chx, h + rh * 0.65, chz, 0, 0.6, rh * 0.8, 0.6);
-  CHIMNEYS.push([chx, h + rh * 1.05 + 0.2, chz]);
+  { const [wx, wz] = xp(chx, chz); CHIMNEYS.push([wx, h + rh * 1.05 + 0.2 + PUT_Y.v, wz]); }
   addBox(x, z, W, D);
 }
 function fenceLine(x0, z0, x1, z1) {
@@ -657,7 +683,7 @@ function fenceLine(x0, z0, x1, z1) {
   put(GEO.box, MAT.fence, (x0 + x1) / 2, 0.55, (z0 + z1) / 2, ry, 0.08, 0.12, len); put(GEO.box, MAT.fence, (x0 + x1) / 2, 1.05, (z0 + z1) / 2, ry, 0.08, 0.12, len);
   const n = Math.floor(len / 0.6);
   for (let k = 0; k <= n; k++) { const t = k / n; put(GEO.box, MAT.fence, x0 + (x1 - x0) * t, 0.65, z0 + (z1 - z0) * t, ry, 0.12, 1.3, 0.12); }
-  colliders.push({ x0: Math.min(x0, x1) - 0.15, x1: Math.max(x0, x1) + 0.15, z0: Math.min(z0, z1) - 0.15, z1: Math.max(z0, z1) + 0.15 });
+  addCol({ x0: Math.min(x0, x1) - 0.15, x1: Math.max(x0, x1) + 0.15, z0: Math.min(z0, z1) - 0.15, z1: Math.max(z0, z1) + 0.15 });
 }
 // паркан навколо сільської ділянки з хвірткою на кожному боці
 function yardFence(cx, cz) {
@@ -677,8 +703,7 @@ function parkedCar(x, z, ry, color, kind = srand() < .5 ? 'Sedan' : 'Hatch') {
   const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
   g.traverse(o => { if (o.isMesh) { const m = new THREE.Matrix4().multiplyMatrices(root, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); putM(o.geometry, o.material.name === 'Paint' ? paint : o.material, m); } });
   put(GEO.box, MAT.snow, x, 1.47, z, ry, 1.5, 0.1, 1.8, 0, 0, false);
-  const vert = Math.abs(Math.cos(ry)) > 0.5;
-  colliders.push(vert ? { x0: x - 0.95, x1: x + 0.95, z0: z - 2.2, z1: z + 2.2, car: 1 } : { x0: x - 2.2, x1: x + 2.2, z0: z - 0.95, z1: z + 0.95, car: 1 });
+  addCol({ o: 1, cx: x, cz: z, hw: 0.95, hd: 2.2, ry, car: 1 });
 }
 const PAINT = {};
 function billboard(x, z, ry, text, sub, bg) {
@@ -691,18 +716,20 @@ function billboard(x, z, ry, text, sub, bg) {
 // ---------------------------------------------------------------- квартали
 let washZone = null, gasZone = null;
 // паркінг офісу: тут забирають готові окуляри
-const OFFICE = { x: blockC(HQ.i) - 2, z: blockC(HQ.j) + 10, r: 13, mk: null };
+const OFFICE = { x: 0, z: 0, r: 13, mk: null };
 const MILL = [];
-for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-  const cx = blockC(i), cz = blockC(j), k = kindOf(i, j);
+for (const P of CITY.places) {
+  const cx = 0, cz = 0, k = P.k;
+  xfSet(P.x, P.z, P.ry + (k === 'wash' ? Math.PI / 2 : 0));   // автомийка відкрита боком (-x) до вулиці
+  if (k === 'hq') { const [ox, oz] = xp(-2, 10); OFFICE.x = ox; OFFICE.z = oz; }
   if (k === 'hq') {
     // офіс оптики з паркінгом
     const b = new THREE.Mesh(new THREE.BoxGeometry(26, 7, 12), [M('#59616b'), M('#59616b'), roofMat, roofMat, new THREE.MeshStandardMaterial({ color: '#2d3a46', roughness: .1, metalness: .5 }), M('#59616b')]);
-    b.position.set(cx, 3.5, cz - 6); b.castShadow = b.receiveShadow = true; scene.add(b);
+    b.position.set(cx, 3.5, cz - 6); b.castShadow = b.receiveShadow = true; xfObj(b); scene.add(b);
     addBox(cx, cz - 6, 26, 12);
     addSign(B.name, 18, 2.6, '#5cb3e6', '#ffffff', cx, 5.6, cz + 0.06, 0, B.sub);
     const [lc, lg] = cv(256, 256); lg.clearRect(0, 0, 256, 256); logo(lg, 128, 128, 120);
-    const lm = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshBasicMaterial({ map: tex(lc), transparent: true })); lm.position.set(cx - 11, 5.6, cz + 0.07); scene.add(lm);
+    const lm = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshBasicMaterial({ map: tex(lc), transparent: true })); lm.position.set(cx - 11, 5.6, cz + 0.07); xfObj(lm); scene.add(lm);
     put(GEO.box, MAT.snow, cx, 7.12, cz - 6, 0, 25.4, 0.25, 11.4, 0, 0, false);
     fir(cx - 16, cz - 16, .8); fir(cx + 16, cz - 16, .8);
     parkedCar(cx + 9, cz + 8, Math.PI, '#d9dcdf'); bench(cx - 15, cz + 2, Math.PI / 2);
@@ -714,8 +741,8 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     put(GEO.box, MAT.white, cx - 7, 5, cz, 0, 16, 0.4, 12); put(GEO.box, MAT.snow, cx - 7, 5.3, cz, 0, 15.4, 0.2, 11.4, 0, 0, false);
     for (const [px, pz] of [[-14.6, -5.6], [-14.6, 5.6], [0.4, -5.6], [0.4, 5.6]]) { put(GEO.box, MAT.red, cx + px, 2.5, cz + pz, 0, 0.4, 5, 0.4); addCircle(cx + px, cz + pz, 0.3); }
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(15, 11), new THREE.MeshStandardMaterial({ color: '#7fa6c4', roughness: .2, metalness: .3 }));
-    pad.rotation.x = -Math.PI / 2; pad.position.set(cx - 7, 0.03, cz); scene.add(pad);
-    washZone = { x0: cx - 15, x1: cx + 1, z0: cz - 5.5, z1: cz + 5.5, cx: cx - 7, cz };
+    pad.rotation.x = -Math.PI / 2; pad.position.set(cx - 7, 0.03, cz); xfObj(pad); scene.add(pad);
+    { const [wx, wz] = xp(-7, 0); washZone = { x0: -15, x1: 1, z0: -5.5, z1: 5.5, ox: XF.x, oz: XF.z, c: XF.c, s: XF.s, cx: wx, cz: wz }; }
     continue;
   }
   if (k === 'square') {
@@ -735,7 +762,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     for (let q = 0; q < 14; q++) { const x = cx + sr(-14, 14), z = cz + sr(-14, 14); if (Math.hypot(x - cx, z - cz) < (k === 'park' ? 9 : 3) || Math.abs(Math.abs(x - cx) - Math.abs(z - cz)) < 2) continue; (srand() < .5 ? fir : bareTree)(x, z, sr(.8, 1.2)); }
     if (k === 'park') {
       // ковзанка
-      put(GEO.disc, MAT.ice, cx, 0.04, cz, 0, 15, 1, 15, 0, 0, false); iceZones.push({ x: cx, z: cz, r: 7.5 });
+      put(GEO.disc, MAT.ice, cx, 0.04, cz, 0, 15, 1, 15, 0, 0, false); { const [ix, iz] = xp(0, 0); iceZones.push({ x: ix, z: iz, r: 7.5 }); }
       for (let q = 0; q < 20; q++) { const a = q / 20 * Math.PI * 2; put(GEO.box, MAT.white, cx + Math.cos(a) * 7.8, 0.3, cz + Math.sin(a) * 7.8, -a, 0.2, 0.6, 2.5); }
       addSign('КОВЗАНКА', 4, 0.9, '#1f8a8a', '#ffffff', cx, 2.2, cz - 18.4, Math.PI);
     } else { put(GEO.cyl, MAT.concrete, cx, 0.5, cz, 0, 3, 1, 3); put(GEO.sph, MAT.snow, cx, 1.2, cz, 0, 2.6, 1, 2.6); addCircle(cx, cz, 1.6); }
@@ -779,7 +806,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     for (const a of [-1, 5]) { put(GEO.box, MAT.concrete, cx + a, 0.15, cz + 4, 0, 1.2, 0.3, 3); put(GEO.box, MAT.red, cx + a, 1, cz + 4, 0, 0.8, 1.6, 0.6); addBox(cx + a, cz + 4, 1.2, 1.2); }
     building(cx - 6, cz - 10, 14, 9, 4.5, 6); addSign('АЗС · КАВА · ХОТ-ДОГ', 9, 1, '#b8322b', '#ffffff', cx - 6, 3.6, cz - 5.43, 0);
     put(GEO.cyl6, MAT.metal, cx + 14, 4, cz + 14, 0, 0.3, 8, 0.3); addSign('АЗС', 2.4, 1.6, '#b8322b', '#ffffff', cx + 14, 8.2, cz + 14.2, 0); addCircle(cx + 14, cz + 14, 0.3);
-    gasZone = { cx: cx + 2, cz: cz + 4 };
+    { const [gx, gz] = xp(2, 4); gasZone = { cx: gx, cz: gz }; }
     continue;
   }
   if (k === 'hospital') {
@@ -792,7 +819,7 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     building(cx - 3, cz - 2, 26, 22, 9, 1);
     for (let q = -2; q <= 2; q++) put(GEO.box, MAT.steel, cx - 3, 9.8, cz - 2 + q * 4.4, 0, 25, 1.6, 0.25, 0.7);
     put(GEO.cyl, MAT.red, cx + 13, 11, cz + 12, 0, 2, 22, 2); for (let q = 0; q < 4; q++) put(GEO.cyl, MAT.white, cx + 13, 4 + q * 5, cz + 12, 0, 2.1, 1.1, 2.1); addCircle(cx + 13, cz + 12, 1.1);
-    CHIMNEYS.push([cx + 13, 22.3, cz + 12, 3]);
+    { const [hx, hz] = xp(13, 12); CHIMNEYS.push([hx, 22.3, hz, 3]); }
     addSign('ЗАВОД', 5, 1.2, '#4b4f57', '#ffffff', cx - 3, 7.5, cz + 9.07, 0);
     continue;
   }
@@ -800,11 +827,11 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     put(GEO.box, MAT.barn, cx - 4, 3.5, cz - 4, 0, 14, 7, 10); put(GEO.cone4, houseRoof[0], cx - 4, 8.4, cz - 4, 0, 16, 3, 11.5); put(GEO.box, MAT.snow, cx - 4, 8.6, cz - 4, 0, 13, 0.2, 9, 0, 0, false);
     put(GEO.box, MAT.white, cx - 4, 2.6, cz + 1.04, 0, 4.4, 5, 0.1, 0, 0, false); addBox(cx - 4, cz - 4, 14, 10);
     for (const [a, b] of [[8, -8], [10, -3], [7, 2]]) haystack(cx + a, cz + b);
-    const t = makeTractor(); t.position.set(cx + 6, 0, cz + 10); t.rotation.y = 0.4; addBox(cx + 6, cz + 10, 2.6, 3.6);
+    const t = makeTractor(); t.position.set(cx + 6, 0, cz + 10); t.rotation.y = 0.4; xfObj(t); addBox(cx + 6, cz + 10, 2.6, 3.6);
     yardFence(cx, cz); house(cx - 8, cz + 9); continue;
   }
   if (k === 'lake') {
-    put(GEO.disc, MAT.ice, cx, 0.04, cz, 0, 30, 1, 26, 0, 0, false); iceZones.push({ x: cx, z: cz, r: 13 });
+    put(GEO.disc, MAT.ice, cx, 0.04, cz, 0, 30, 1, 26, 0, 0, false); { const [ix, iz] = xp(0, 0); iceZones.push({ x: ix, z: iz, r: 13 }); }
     for (let q = 0; q < 10; q++) { const a = q / 10 * Math.PI * 2; fir(cx + Math.cos(a) * 17, cz + Math.sin(a) * 17, sr(.8, 1.1)); }
     put(GEO.box, MAT.wood, cx + 4, 1, cz - 3, 0, 2, 2, 2); put(GEO.cone4, houseRoof[1], cx + 4, 2.5, cz - 3, 0, 2.6, 1, 2.6); addBox(cx + 4, cz - 3, 2, 2);
     snowman(cx - 5, cz + 6); continue;
@@ -817,41 +844,11 @@ for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     put(GEO.cyl, MAT.white, cx, 5, cz, 0, 5, 10, 5); put(GEO.cone, houseRoof[1], cx, 11.2, cz, 0, 6, 2.6, 6); addCircle(cx, cz, 2.6);
     const blades = new THREE.Group(); blades.position.set(cx, 9.5, cz + 2.9);
     for (let q = 0; q < 4; q++) { const bl = new THREE.Mesh(GEO.box, MAT.wood); bl.scale.set(0.9, 8, 0.1); bl.position.y = 4; const arm = new THREE.Group(); arm.rotation.z = q * Math.PI / 2; arm.add(bl); blades.add(arm); }
-    blades.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(blades); MILL.push(blades);
+    blades.traverse(o => { if (o.isMesh) o.castShadow = true; }); xfObj(blades); scene.add(blades); MILL.push(blades);
     house(cx + 9, cz - 9); haystack(cx - 10, cz - 8); yardFence(cx, cz); continue;
   }
-  if (isVillage(i, j)) {
-    // село: хати, паркан з хвіртками, ялинки, дрова, сіно
-    for (const [qx, qz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) {
-      const r = srand();
-      if (r < 0.15) { fir(cx + qx, cz + qz, sr(.8, 1.2)); continue; }
-      if (r < 0.22) { haystack(cx + qx, cz + qz); continue; }
-      house(cx + qx, cz + qz);
-      if (srand() < 0.5) woodpile(cx + qx + (qx > 0 ? -5.4 : 5.4), cz + qz, 0);
-    }
-    yardFence(cx, cz);
-    (srand() < .5 ? fir : bareTree)(cx + sr(-1.5, 1.5), cz + sr(-1.5, 1.5), sr(.8, 1.1));
-    if (srand() < 0.3) snowman(cx + 2, cz + 4, srand() * 6);
-    continue;
-  }
-  // місто
-  const layout = srand(), center = 1 - Math.max(Math.abs(i - 4), Math.abs(j - 4)) / 4;
-  const H = () => sr(9, 16) + center * sr(4, 18);
-  const ti = () => Math.floor(srand() * PALETTE.length);
-  const B2 = (x, z, w, d, h) => { building(x, z, w, d, h, ti()); facade(x, z, w, d, h, cx, cz); };
-  if (layout < 0.3) B2(cx, cz, sr(24, 28), sr(24, 28), H());
-  else if (layout < 0.65) { B2(cx - 7.3, cz, 13, sr(22, 28), H()); B2(cx + 7.3, cz, 13, sr(22, 28), H()); }
-  else for (const [qx, qz] of [[-7.3, -7.3], [7.3, -7.3], [-7.3, 7.3], [7.3, 7.3]]) B2(cx + qx, cz + qz, sr(10, 13.5), sr(10, 13.5), H() * 0.8);
-  // дерева, лавки, смітники, кучугури на тротуарах
-  for (let t = -14; t <= 14; t += 7) {
-    if (srand() < 0.4) bareTree(cx + t, cz - 16.6, sr(.8, 1.1));
-    if (srand() < 0.4) bareTree(cx + t, cz + 16.6, sr(.8, 1.1));
-    if (srand() < 0.25) snowPile(cx - 18.3, cz + t, sr(.6, 1));
-    if (srand() < 0.25) snowPile(cx + 18.3, cz + t, sr(.6, 1));
-  }
-  if (srand() < 0.5) bin(cx + 16.5, cz + sr(-8, 8));
-  if (srand() < 0.4) bench(cx - 16.6, cz + sr(-10, 10), Math.PI / 2);
 }
+xfOff();
 // трактор — модель (повільний трактор на дорозі — випадкова подія)
 function makeTractor() {
   const g = new THREE.Group();
@@ -868,57 +865,84 @@ function makeTractor() {
   scene.add(g); return g;
 }
 
+// будинки вздовж вулиць: фасадом (вітрини, вивіски) до дороги; у селах — хати з подвір'ями
+for (const l of CITY.lots) {
+  xfSet(l.x, l.z, l.ry);
+  if (l.type === 'house') house(0, 0, 0);
+  else {
+    const ti = Math.floor(srand() * PALETTE.length);
+    building(0, 0, l.w, l.d, l.h, ti); facade(0, 0, l.w, l.d, l.h, 0, 0, [[0, 1]]);
+    if (l.h > 12 && srand() < 0.5) facade(0, 0, l.w, l.d, l.h, 0, 0, [[0, -1]]);
+  }
+}
+for (const y of CITY.yards) {
+  xfSet(y.x, y.z, y.ry);
+  if (y.t < 0.35) woodpile(0, 0, 0); else if (y.t < 0.6) haystack(0, 0); else if (y.t < 0.85) fir(0, 0, sr(.8, 1.1)); else snowman(0, 0, 0);
+}
+xfOff();
+// дерева й кучугури на тротуарах
+for (const [x, z] of CITY.trees) { if (srand() < 0.75) bareTree(x, z, sr(.8, 1.1)); else snowPile(x, z, sr(.6, 1)); }
+// мости через річку: парапети з обох боків
+for (const b of CITY.bridges) {
+  const e = CITY.edges[b.e], L = CITY.river.w + 6;
+  for (const sd of [-1, 1]) {
+    const x = b.x - Math.cos(b.h) * sd * (e.w / 2 + 0.35), z = b.z + Math.sin(b.h) * sd * (e.w / 2 + 0.35);
+    // парапет не ставимо, якщо він перекрив би іншу вулицю (міст біля перехрестя)
+    let clash = false; for (let t = -L / 2; t <= L / 2; t += 1) { const v = CITY.surf(x + Math.sin(b.h) * t, z + Math.cos(b.h) * t); if (v === 2 || v === 1) { clash = true; break; } }
+    if (clash) continue;
+    put(GEO.box, MAT.concrete, x, 0.45, z, b.h, 0.5, 0.9, L); put(GEO.box, MAT.snow, x, 0.95, z, b.h, 0.5, 0.12, L - 0.2, 0, 0, false);
+    put(GEO.box, MAT.metal, x, 1.25, z, b.h, 0.08, 0.08, L);
+    for (let t = -L / 2; t <= L / 2; t += 1.6) put(GEO.cyl6, MAT.metal, x + Math.sin(b.h) * t, 1.05, z + Math.cos(b.h) * t, 0, 0.06, 0.5, 0.06);
+    addCol(obbC(x, z, 0.3, L / 2, b.h));
+  }
+}
 // зупинки, білборди, припарковані авто вздовж вулиць
 {
   const CC = ['#f2c230', '#d9dcdf', '#2b2b2b', '#a8322e', '#2a5da8', '#f4f4f4', '#5b6b4a', '#8d9399'];
-  let parked = 0, stops = 0;
-  for (let a = 1; a < N; a++) for (let m = 1; m < N - 1; m++) for (const vert of [true, false]) {
-    const r = roadC(a), along = (roadC(m) + roadC(m + 1)) / 2, x = vert ? r : along, z = vert ? along : r;
-    if (isDirt(x, z)) continue;
-    const near = (kk) => [[a - 1, m], [a, m]].some(([p, q]) => kindOf(vert ? p : q, vert ? q : p) === kk);
-    if (near('wash') || near('gas') || near('hq')) continue;
-    const side = srand() < .5 ? 1 : -1, o = sr(-14, 14);
-    if (srand() < 0.42 && parked < 46) { parked++; parkedCar(vert ? r + side * 5.1 : along + o, vert ? along + o : r + side * 5.1, vert ? (side > 0 ? Math.PI : 0) : (side > 0 ? -Math.PI / 2 : Math.PI / 2), pick(CC)); }
-    else if (srand() < 0.22 && stops < 14) { stops++; busStop(vert ? r + side * 8.2 : along + o, vert ? along + o : r + side * 8.2, vert ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : (side > 0 ? Math.PI : 0)); }
-  }
+  const busy = (x, z) => CITY.places.some(P => ['hq', 'wash', 'gas', 'hospital', 'market'].includes(P.k) && Math.hypot(P.ax - x, P.az - z) < 16) || CITY.bridges.some(b => Math.hypot(b.x - x, b.z - z) < 14);
+  for (const [x, z, h] of CITY.parked) if (!busy(x, z)) parkedCar(x, z, h, pick(CC));
+  for (const [x, z, ry] of CITY.stops) if (!busy(x, z)) busStop(x, z, ry);
   const ads = [['ПЕРЕВІР ЗІР', 'безкоштовно — шукай бус!', '#2f8fcf'], ['ГАРЯЧИЙ ЧАЙ', 'на кожній АЗС · 20 ₴', '#b8322b'], ['ЗИМОВІ ШИНИ', 'не ковзай на ожеледиці', '#2b2f36'], ['КОНЦЕРТ', 'на площі в суботу', '#6b4a8a'], ['ЯРМАРОК', 'мед · сало · вареники', '#c98a2b'], ['БЕРЕЖІТЬ ОЧІ', 'перевіряйте зір щороку', '#1f8a8a']];
-  const spots = [[roadC(1) - 9, blockC(1), Math.PI / 2], [roadC(N - 1) + 9, blockC(N - 2), -Math.PI / 2], [blockC(2), roadC(1) - 9, 0], [blockC(N - 3), roadC(N - 1) + 9, Math.PI], [roadC(1) - 9, blockC(N - 3), Math.PI / 2], [blockC(N - 2), roadC(1) - 9, 0]];
-  spots.forEach(([x, z, ry], k) => billboard(x, z, ry, ...ads[k]));
+  CITY.exits.forEach((e, k) => {
+    // білборд на виїзді, обличчям до тих, хто їде з міста
+    const x = e.x - e.dx * 28 + e.dz * 13, z = e.z - e.dz * 28 - e.dx * 13;
+    billboard(x, z, Math.atan2(-e.dx, -e.dz), ...ads[k % ads.length]);
+  });
 }
 
-// ліхтарі (світяться ввечері) і світлофори на центральних перехрестях
-const LAMPS = [];
-const TLIGHTS = new Set();   // перехрестя зі світлофорами: «a,b»
-for (let a = 1; a < N; a++) for (let b = 1; b < N; b++) {
-  const x = roadC(a), z = roadC(b);
-  if (isDirt(x, z)) continue;
-  LAMPS.push([x + 7.2, z + 7.2], [x - 7.2, z - 7.2]);
-  if (a >= 2 && a <= N - 2 && b >= 2 && b <= N - 2 && (a + b) % 2 === 0) {
-    TLIGHTS.add(a + ',' + b);
-    for (const [sx, sz] of [[1, -1], [-1, 1]]) {
-      const px = x + sx * 7.2, pz = z + sz * 7.2;
-      put(GEO.cyl6, MAT.metal, px, 2.2, pz, 0, 0.16, 4.4, 0.16); addCircle(px, pz, 0.2);
-      // голова для руху вздовж z (дивиться вздовж z) і вздовж x
-      put(GEO.box, MAT.dark, px, 4.6, pz - sz * 0.35, 0, 0.45, 1.3, 0.3);
-      put(GEO.sph, MAT.bulbR, px, 5.0, pz - sz * 0.52, 0, 0.26, 0.26, 0.1, 0, 0, false); put(GEO.sph, MAT.bulbG, px, 4.25, pz - sz * 0.52, 0, 0.26, 0.26, 0.1, 0, 0, false);
-      put(GEO.box, MAT.dark, px - sx * 0.35, 4.6, pz, 0, 0.3, 1.3, 0.45);
-      put(GEO.sph, MAT.bulbR2, px - sx * 0.52, 5.0, pz, 0, 0.1, 0.26, 0.26, 0, 0, false); put(GEO.sph, MAT.bulbG2, px - sx * 0.52, 4.25, pz, 0, 0.1, 0.26, 0.26, 0, 0, false);
+// ліхтарі (світяться ввечері) і світлофори на перехрестях бульвару
+const LAMPS = CITY.lamps;   // [x, z, ry] — ry: напрям до дороги
+const TL_NODES = CITY.nodes.filter(n => n.light);
+for (const n of TL_NODES) {
+  // опорний напрям — перша вулиця вузла; група 0 — рух уздовж неї, група 1 — поперек
+  const e0 = CITY.edges[n.edges[0]], q = CITY.at(e0.line, e0.a === n.id ? 3 : e0.len - 3);
+  n.ref = Math.atan2(q.dx, q.dz);
+  const fx = Math.sin(n.ref), fz = Math.cos(n.ref), rx = -fz, rz = fx, W = Math.max(...n.edges.map(i => CITY.edges[i].w)) / 2 + 1.6;
+  for (const sg of [1, -1]) {
+    const px = n.x + (fx + rx) * W * sg, pz = n.z + (fz + rz) * W * sg;
+    put(GEO.cyl6, MAT.metal, px, 2.2, pz, 0, 0.16, 4.4, 0.16); addCircle(px, pz, 0.2);
+    // голова для групи 0 (дивиться вздовж ref) і для групи 1
+    for (const [hx, hz, R, G] of [[fx * sg, fz * sg, MAT.bulbR, MAT.bulbG], [rx * sg, rz * sg, MAT.bulbR2, MAT.bulbG2]]) {
+      const ry = Math.atan2(hx, hz);
+      put(GEO.box, MAT.dark, px + hx * 0.35, 4.6, pz + hz * 0.35, ry, 0.45, 1.3, 0.3);
+      put(GEO.sph, R, px + hx * 0.52, 5.0, pz + hz * 0.52, ry, 0.26, 0.26, 0.1, 0, 0, false); put(GEO.sph, G, px + hx * 0.52, 4.25, pz + hz * 0.52, ry, 0.26, 0.26, 0.1, 0, 0, false);
     }
   }
 }
 {
-  const n = LAMPS.length, Mx = new THREE.Matrix4();
+  const n = LAMPS.length, Mx = new THREE.Matrix4(), R = new THREE.Matrix4();
   const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.12, 6, 6), MAT.metal, n);
   const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 1.6), MAT.metal, n);
   const head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.18, 0.8), new THREE.MeshStandardMaterial({ color: '#d8dde2', emissive: '#ffd590', emissiveIntensity: 0 }), n);
   const poolM = new THREE.MeshBasicMaterial({ color: '#ffcf80', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, map: (() => { const [c, g] = cv(128, 128); const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return tex(c); })() });
   const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), poolM, n);
-  LAMPS.forEach(([x, z], k) => {
-    const s = Math.sign(x - roadC(Math.round((x + HALF) / CELL)));   // кронштейн — до дороги
+  LAMPS.forEach(([x, z, ry], k) => {
+    const sx = Math.sin(ry), sz = Math.cos(ry);   // кронштейн — до дороги
+    R.makeRotationY(ry);
     pole.setMatrixAt(k, Mx.makeTranslation(x, 3, z));
-    arm.setMatrixAt(k, Mx.makeTranslation(x - s * 0.7, 5.95, z - s * 0.7).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4)));
-    head.setMatrixAt(k, Mx.makeTranslation(x - s * 1.4, 5.85, z - s * 1.4).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 4)));
-    pool.setMatrixAt(k, Mx.makeTranslation(x - s * 2.5, 0.05, z - s * 2.5));
+    arm.setMatrixAt(k, Mx.makeTranslation(x + sx * 0.7, 5.95, z + sz * 0.7).multiply(R));
+    head.setMatrixAt(k, Mx.makeTranslation(x + sx * 1.4, 5.85, z + sz * 1.4).multiply(R));
+    pool.setMatrixAt(k, Mx.makeTranslation(x + sx * 2.5, 0.05, z + sz * 2.5));
     addCircle(x, z, 0.18);
   });
   pole.castShadow = true; pool.renderOrder = 2; pool.frustumCulled = pole.frustumCulled = head.frustumCulled = arm.frustumCulled = false;
@@ -930,8 +954,8 @@ for (let a = 1; a < N; a++) for (let b = 1; b < N; b++) {
 const MAPW = 1300, CEDGE = 610;
 const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function terrH(x, z) {
-  const r = Math.max(Math.abs(x), Math.abs(z)); if (r < 284) return 0;
-  const k = sstep(284, 350, r) * (1 - sstep(610, 650, r));
+  const r = Math.hypot(x, z); if (r < 288) return 0;
+  const k = sstep(288, 350, r) * (1 - sstep(610, 650, r));
   return k * (5.5 * Math.sin(x / 68 + 1) * Math.cos(z / 83 - 0.5) + 3 * Math.sin((x + z) / 47) + 1.4 * Math.cos(x / 29 - z / 23) + 4);
 }
 const CROADS = [], CSIGNS = [];
@@ -952,13 +976,9 @@ const ringPt = th => { const r = 425 + 42 * Math.sin(3 * th + 0.4) + 22 * Math.s
       CSIGNS.push([m[0] - fz / fl * 8, m[1] + fx / fl * 8, Math.atan2(fx, fz), '⤢ РОЗВИЛКА', 'обидві — на трасу']);
     }
   };
-  const E = roadC(N);
-  conn(roadC(3), -E, 0, -1, -Math.PI / 2 - 0.3, 60, -Math.PI / 2 + 0.55);
-  conn(roadC(6), E, 0, 1, Math.PI / 2 + 0.25, -55);
-  conn(-E, roadC(2), -1, 0, Math.PI - 0.2, 50, Math.PI + 0.62);
-  conn(E, roadC(7), 1, 0, 0.3, -60, -0.35);
-  conn(E, -E, Math.SQRT1_2, -Math.SQRT1_2, -Math.PI / 4 - 0.1, 40);
-  conn(-E, E, -Math.SQRT1_2, Math.SQRT1_2, Math.PI * 0.75 + 0.1, -40);
+  // виїзди — продовження міських проспектів
+  const FORK = [0.55, null, -0.5, null, 0.6, null], WIG = [60, -55, 45, -50, 50, -40], TH = [-0.3, 0.25, -0.2, 0.3, 0.15, -0.2];
+  CITY.exits.forEach((e, k) => conn(e.x, e.z, e.dx, e.dz, e.th + TH[k], WIG[k], FORK[k] == null ? undefined : e.th + FORK[k]));
 }
 // сітка «асфальт за містом» (крок 2 м) — для зчеплення й щоб не садити дерева на дорогу
 const RGN = MAPW / 2, RG = new Uint8Array(RGN * RGN);
@@ -990,14 +1010,14 @@ const terrTex = tex(tC); terrTex.anisotropy = 8;
 {
   const seg = 216, geo = new THREE.PlaneGeometry(MAPW, MAPW, seg, seg); geo.rotateX(-Math.PI / 2);
   const P = geo.attributes.position;
-  for (let k = 0; k < P.count; k++) { const x = P.getX(k), z = P.getZ(k), h = terrH(x, z); P.setY(k, h > 0 ? h : (Math.max(Math.abs(x), Math.abs(z)) < 284 ? -0.04 : h)); }
+  for (let k = 0; k < P.count; k++) { const x = P.getX(k), z = P.getZ(k), h = terrH(x, z); P.setY(k, h > 0 ? h : (Math.hypot(x, z) < 288 ? -0.04 : h)); }
   geo.computeVertexNormals();
   const terr = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: terrTex, roughness: 0.95 })); terr.receiveShadow = true; scene.add(terr);
 }
 // дерева, хутори й знаки за містом (на висоті пагорба)
 const nearCRoad = (x, z, m) => { for (let a = -m; a <= m; a += 2) for (let b = -m; b <= m; b += 2) { const id = rgI(x + a, z + b); if (id >= 0 && RG[id]) return true; } return false; };
 for (let k = 0; k < 900; k++) {
-  const x = sr(-CEDGE, CEDGE), z = sr(-CEDGE, CEDGE), r = Math.max(Math.abs(x), Math.abs(z)); if (r < 292) continue;
+  const x = sr(-CEDGE, CEDGE), z = sr(-CEDGE, CEDGE), r = Math.hypot(x, z); if (r < 292 || Math.max(Math.abs(x), Math.abs(z)) > CEDGE - 5) continue;
   if (nearCRoad(x, z, 8)) continue;
   PUT_Y.v = terrH(x, z) - 0.2; (srand() < 0.62 ? fir : bareTree)(x, z, sr(0.8, 1.25)); PUT_Y.v = 0;
 }
@@ -1014,7 +1034,7 @@ flushBatch();
 // просторова сітка для перешкод (швидкі зіткнення)
 const COLG = new Map(), COLC = 16;
 for (const c of colliders) {
-  const x0 = c.r ? c.cx - c.r : c.x0, x1 = c.r ? c.cx + c.r : c.x1, z0 = c.r ? c.cz - c.r : c.z0, z1 = c.r ? c.cz + c.r : c.z1;
+  const R = c.r || (c.o ? Math.hypot(c.hw, c.hd) : 0), x0 = R ? c.cx - R : c.x0, x1 = R ? c.cx + R : c.x1, z0 = R ? c.cz - R : c.z0, z1 = R ? c.cz + R : c.z1;
   for (let i = Math.floor((x0 - 4) / COLC); i <= Math.floor((x1 + 4) / COLC); i++) for (let j = Math.floor((z0 - 4) / COLC); j <= Math.floor((z1 + 4) / COLC); j++) { const key = i * 10007 + j; let L = COLG.get(key); if (!L) COLG.set(key, L = []); L.push(c); }
 }
 const NO_COL = [];
@@ -1042,7 +1062,9 @@ scene.add(V.grp);
 V.tail = V.hl.filter(m => m.name === 'TailLight');
 const VAN_LIGHTS = { V, spot: new THREE.SpotLight('#fff2d6', 0, 55, 0.62, 0.55, 1.2) };   // фари свого буса
 VAN_LIGHTS.spot.position.set(0, 1.0, 2.9); VAN_LIGHTS.spot.target.position.set(0, 0, 16); V.grp.add(VAN_LIGHTS.spot, VAN_LIGHTS.spot.target);
-const van = { pos: new THREE.Vector3(blockC(HQ.i) - 6, 0, roadC(HQ.j + 1) + 3), h: Math.PI / 2, speed: 0, vx: 0, vz: 0, yaw: 0, steer: 0, dirt: 0.1, wheelA: 0, locked: true, pitch: 0, pitchV: 0, roll: 0, rollV: 0, ax: 0, slip: 0, fuel: 1 };
+// старт — на вулиці перед офісом, уздовж дороги
+const SPAWN = (() => { const P = PLACE.hq, tx = Math.sin(P.ry), tz = Math.cos(P.ry); return { x: P.rx - tx * P.w / 4, z: P.rz - tz * P.w / 4, h: P.rh }; })();
+const van = { pos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z), h: SPAWN.h, speed: 0, vx: 0, vz: 0, yaw: 0, steer: 0, dirt: 0.1, wheelA: 0, locked: true, pitch: 0, pitchV: 0, roll: 0, rollV: 0, ax: 0, slip: 0, fuel: 1 };
 const fwd = () => new THREE.Vector3(Math.sin(van.h), 0, Math.cos(van.h));
 const rightV = () => new THREE.Vector3(-Math.cos(van.h), 0, Math.sin(van.h));
 
@@ -1082,20 +1104,31 @@ function makePed(i, j) {
   const arms = [g.getObjectByName(name + '_ArmL'), g.getObjectByName(name + '_ArmR')];
   const bub = new THREE.Sprite(bubbleMat); bub.scale.set(1.2, 1.2, 1); bub.position.y = 2.75; bub.visible = false; g.add(bub);
   scene.add(g);
-  const p = { g, mats, legs, arms, bub, i, j, cx: blockC(i), cz: blockC(j), s: srand() * 8 * WALK, dir: srand() < .5 ? 1 : -1, sp: sr(1.1, 1.6), state: 'walk', flagged: false, phase: srand() * 6, cust: null, cool: 0, dodge: 0 };
+  const p = { g, mats, legs, arms, bub, i, j, lo: sr(-0.6, 0.6), s: srand() * CITY.routes[j].len, dir: srand() < .5 ? 1 : -1, sp: sr(1.1, 1.6), state: 'walk', flagged: false, phase: srand() * 6, cust: null, cool: 0, dodge: 0 };
   peds.push(p); placePed(p, 0); return p;
 }
+// пішохід ходить своїм тротуаром туди-назад (p.j — маршрут, p.i — район)
 function rectPos(p) {
-  const L = 2 * WALK, P = 4 * L; let s = ((p.s % P) + P) % P; const side = Math.floor(s / L), u = s % L;
-  const W = WALK; let x, z, dx, dz;
-  if (side === 0) { x = -W + u; z = -W; dx = 1; dz = 0; } else if (side === 1) { x = W; z = -W + u; dx = 0; dz = 1; }
-  else if (side === 2) { x = W - u; z = W; dx = -1; dz = 0; } else { x = -W; z = W - u; dx = 0; dz = -1; }
-  return { x: p.cx + x, z: p.cz + z, dx: dx * p.dir, dz: dz * p.dir };
+  const R = CITY.routes[p.j] || CITY.routes[0], L = R.len;
+  if (p.s > L) { p.s = Math.max(0, 2 * L - p.s); p.dir = -1; } else if (p.s < 0) { p.s = Math.min(L, -p.s); p.dir = 1; }
+  const q = CITY.at(R, p.s);
+  return { x: q.x - q.dz * p.lo, z: q.z + q.dx * p.lo, dx: q.dx * p.dir, dz: q.dz * p.dir };
 }
+// маршрути біля точки: щоб відправити людей до місця події чи завдання
+function routesNear(x, z, d, vill) {
+  const out = []; let best = 0, bd = 1e9;
+  CITY.routes.forEach((r, k) => {
+    if (vill != null && isVillage(r.zone) !== vill) return;
+    let m = 1e9; for (let q = 0; q < r.pts.length; q += 2) m = Math.min(m, Math.hypot(r.pts[q][0] - x, r.pts[q][1] - z));
+    if (m < d) out.push(k); if (m < bd) { bd = m; best = k; }
+  });
+  return out.length ? out : [best];
+}
+function sendPed(p, j) { p.j = j; p.i = CITY.routes[j].zone; p.s = Math.random() * CITY.routes[j].len; placePed(p); }
 function placePed(p) { const r = rectPos(p); p.g.position.set(r.x, 0, r.z); p.g.rotation.y = Math.atan2(r.dx, r.dz); }
 for (let k = 0; k < 84; k++) {
-  let i, j; do { i = Math.floor(srand() * N); j = Math.floor(srand() * N); } while (isVillage(i, j) && srand() < .5);
-  makePed(i, j);
+  let j; do { j = Math.floor(srand() * CITY.routes.length); } while (isVillage(CITY.routes[j].zone) && srand() < .35);
+  makePed(CITY.routes[j].zone, j);
 }
 // особливі клієнти: бабуся (ходить повільно), бізнесмен (поспішає, дає чайові), дитина (лише яскрава оправа), блогерка (приводить людей)
 const CTYPE = ['normal', 'granny', 'biz', 'child', 'blogger'];
@@ -1216,14 +1249,50 @@ function carModel(color, kind) {
   g.userData.wheels = wheels; scene.add(g); return g;
 }
 const CARCOL = ['#f2c230', '#d9dcdf', '#2b2b2b', '#a8322e', '#2a5da8', '#f4f4f4', '#5b6b4a', '#8d9399', '#f2c230', '#3c3c44'];
-const TRAF_T = HALF - CELL + 7;   // машини їздять містом між крайніми міськими дорогами
-for (let k = 0; k < 30; k++) {
-  const vert = k % 2 === 0, road = roadC(1 + ((k >> 1) % (N - 1))), dir = Math.random() < .5 ? 1 : -1;
-  traffic.push({ g: carModel(CARCOL[k % CARCOL.length], k % 3 ? 'Sedan' : 'Hatch'), vert, road, dir, t: rand(-TRAF_T + 10, TRAF_T - 10), sp: rand(7, 11), cur: 0, stun: 0 });
+// машини їздять графом вулиць: ребро e, напрям dir (+1 — вздовж точок ребра), відстань s; на вузлах звертають куди випаде
+const ED = CITY.edges, ND = CITY.nodes;
+for (const e of ED) if (e.name === 'Кільце на площі') e.oneway = -1;   // по колу — проти годинникової стрілки
+const TRAF_E = ED.filter(e => e.type === 'asph' && e.len > 15).map(e => e.id);
+function nextEdge(nodeId, from, dirt) {
+  const n = ND[nodeId]; if (!n || n.end) return null;
+  const c = n.edges.filter(id => {
+    if (id === from) return false; const e = ED[id];
+    if (!dirt && e.type !== 'asph') return false;
+    const dir = e.a === nodeId ? 1 : -1; return !e.oneway || e.oneway === dir;
+  });
+  if (!c.length) return null;
+  const id = pick(c); return { e: id, dir: ED[id].a === nodeId ? 1 : -1 };
 }
-// світлофори: 0–9 с зелене для руху вздовж z, 10–19 — вздовж x, між ними секунда «всім червоне»
+// просунути по графу на ds (з поворотами на вузлах); повертає false, якщо доїхали до глухого кінця
+function graphMove(c, ds, dirt) {
+  c.s += c.dir * ds;
+  for (let guard = 0; guard < 4; guard++) {
+    const e = ED[c.e];
+    if (c.s >= 0 && c.s <= e.len) return true;
+    const over = c.s > e.len ? c.s - e.len : -c.s, node = c.s > e.len ? e.b : e.a;
+    const nx = nextEdge(node, c.e, dirt);
+    if (!nx) { c.dir *= -1; c.s = Math.max(0, Math.min(e.len, c.s)); return false; }
+    c.e = nx.e; c.dir = nx.dir; c.s = nx.dir > 0 ? over : ED[nx.e].len - over;
+  }
+  return true;
+}
+// найближча точка графа до (x, z)
+function nearEdge(x, z, asphOnly) {
+  let best = null, bd = 1e9;
+  for (const e of ED) {
+    if (asphOnly && e.type !== 'asph') continue;
+    for (let k = 0; k < e.pts.length; k++) { const d = (e.pts[k][0] - x) ** 2 + (e.pts[k][1] - z) ** 2; if (d < bd) { bd = d; best = { e: e.id, s: e.cum[k] }; } }
+  }
+  best.d = Math.sqrt(bd); return best;
+}
+for (let k = 0; k < 30; k++) {
+  const e = ED[pick(TRAF_E)], dir = e.oneway || (Math.random() < .5 ? 1 : -1);
+  const c = { g: carModel(CARCOL[k % CARCOL.length], k % 3 ? 'Sedan' : 'Hatch'), e: e.id, dir, s: rand(2, e.len - 2), sp: rand(7, 11), cur: 0, stun: 0 };
+  const q = carPose(c); c.g.position.set(q.x, 0, q.z); c.g.rotation.y = q.h; traffic.push(c);
+}
+// світлофори: 0–9 с зелене для групи 0 (вздовж опорної вулиці), 10–19 — для групи 1, між ними секунда «всім червоне»
 const TL = { ph: -1 };
-function tlGreen(vert, t) { const c = t % 20; return vert ? c < 9 : c >= 10 && c < 19; }
+function tlGreen(grp, t) { const c = t % 20; return grp === 0 ? c < 9 : c >= 10 && c < 19; }
 function updateTLights(t) {
   const c = Math.floor(t % 20), ph = c < 9 ? 0 : c < 10 ? 1 : c < 19 ? 2 : 3;
   if (ph === TL.ph) return; TL.ph = ph;
@@ -1232,10 +1301,10 @@ function updateTLights(t) {
 }
 function carPose(c) {
   // правосторонній рух: смуга праворуч від напрямку руху
-  const lane = 3;
-  if (c.vert) return { x: c.road - c.dir * lane, z: c.t, h: c.dir > 0 ? 0 : Math.PI };
-  return { x: c.t, z: c.road + c.dir * lane, h: c.dir > 0 ? Math.PI / 2 : -Math.PI / 2 };
+  const e = ED[c.e], q = CITY.at(e.line, c.s), tx = q.dx * c.dir, tz = q.dz * c.dir, lane = e.w / 4;
+  return { x: q.x - tz * lane, z: q.z + tx * lane, h: Math.atan2(tx, tz) };
 }
+const angLerp = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
 
 // ---------------------------------------------------------------- particles & snow
 const partGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
@@ -1337,7 +1406,7 @@ lampGlow.frustumCulled = false; scene.add(lampGlow);
 function updateGlow() {
   const on = NIGHT.on || 0; lampGlow.visible = on > 0.02; if (!lampGlow.visible) return;
   lampGlow.material.opacity = on * 0.85; const Mx = new THREE.Matrix4(), q = camera.quaternion;
-  LAMPS.forEach(([x, z], k) => { const s = Math.sign(x - roadC(Math.round((x + HALF) / CELL))); Mx.compose(tmp.set(x - s * 1.4, 5.7, z - s * 1.4), q, _s.set(1, 1, 1)); lampGlow.setMatrixAt(k, Mx); });
+  LAMPS.forEach(([x, z, ry], k) => { Mx.compose(tmp.set(x + Math.sin(ry) * 1.4, 5.7, z + Math.cos(ry) * 1.4), q, _s.set(1, 1, 1)); lampGlow.setMatrixAt(k, Mx); });
   lampGlow.instanceMatrix.needsUpdate = true;
 }
 // стрілка-навігатор та маркери доставки
@@ -1827,7 +1896,7 @@ tap($('chatBtn'), () => { const c = $('chatBar'); c.style.display = c.style.disp
 
 // ---------------------------------------------------------------- interactions
 let near = null;   // {type:'ped', p} | {type:'wash'}
-function inWash() { const z = washZone; return z && van.pos.x > z.x0 && van.pos.x < z.x1 && van.pos.z > z.z0 && van.pos.z < z.z1; }
+function inWash() { const z = washZone; if (!z) return false; const dx = van.pos.x - z.ox, dz = van.pos.z - z.oz, a = dx * z.c - dz * z.s, b = dx * z.s + dz * z.c; return a > z.x0 && a < z.x1 && b > z.z0 && b < z.z1; }
 function findNear() {
   if (Math.abs(van.speed) > 2.5) return null;
   if (inWash()) return { type: 'wash' };
@@ -2207,20 +2276,21 @@ function doPass(o, from, w) {
   if (from === NET.me) toast(b); else netSend({ t: 'toast', to: from, text: b });
 }
 // завдання від міста
-function placeOf(k) { for (const key in KIND) if (KIND[key] === k) return key.split(',').map(Number); return null; }
+
 function planTasks() { S.task = null; const L = dayLen(S.day); S.taskPlan = [L * 0.03, L * 0.48]; }
 function startTask() {
   const T = pick(TASKS.filter(t => t.k !== S.taskLast)); S.taskLast = T.k;
-  let ij = T.k === 'village' ? null : placeOf(T.k);
-  if (!ij) { const v = []; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (kindOf(i, j) === 'village' && farFromVans(blockC(i), blockC(j), 60)) v.push([i, j]); ij = pick(v.length ? v : [[0, 4]]); }
-  const [i, j] = ij, L = dayLen(S.day), until = Math.min(L - 5, S.time + L / 3), dl = Math.round(9 + until / L * 9);
+  let tx, tz, R;
+  if (T.k !== 'village' && PLACE[T.k]) { const P = PLACE[T.k]; tx = P.x; tz = P.z; R = routesNear(P.ax, P.az, 35); }
+  else { const V = CITY.zones.filter(z => z.vill), far = V.filter(z => farFromVans(z.x, z.z, 60)), Z = pick(far.length ? far : V); tx = Z.x; tz = Z.z; R = routesNear(Z.x, Z.z, 45, true); }
+  const L = dayLen(S.day), until = Math.min(L - 5, S.time + L / 3), dl = Math.round(9 + until / L * 9);
   const id = (S.taskN = (S.taskN || 0) + 1), reward = 1200 + 200 * S.day;
-  S.task = { id, k: T.k, ic: T.ic, t: T.t, x: blockC(i), z: blockC(j), n: 0, need: T.need, until, dl, reward, place: T.k === 'village' ? 'село' : PLACES[T.k] };
+  S.task = { id, k: T.k, ic: T.ic, t: T.t, x: tx, z: tz, n: 0, need: T.need, until, dl, reward, place: T.k === 'village' ? 'село' : PLACES[T.k] };
   let c = 0; NET.ts = 0;
   for (const p of peds) {
     if (c >= T.n) break;
     if (p.state !== 'walk' || p.flagged || !farFromVans(p.g.position.x, p.g.position.z, 50)) continue;
-    p.i = i; p.j = j; p.cx = blockC(i); p.cz = blockC(j); p.s = Math.random() * 8 * WALK; placePed(p);
+    sendPed(p, pick(R));
     p.cust = newCustomer(T.type === 'sport' ? 'normal' : T.type);
     if (T.type === 'sport' && frameOn('sport')) p.cust.pref = 'sport';
     flag(p, true); p.task = id; c++;
@@ -2262,10 +2332,9 @@ function startRace(k) {
   if (NET.role !== 'host' || S.race || !rems().length) return;
   const id = (S.raceN = (S.raceN || 0) + 1) * 10 + Math.floor(Math.random() * 10);
   if (k === 'point') {
-    const all = Object.keys(KIND).filter(key => KIND[key] !== 'hq').map(key => key.split(',').map(Number));
-    const far = all.filter(([i, j]) => farFromVans(blockC(i), roadC(j + 1), 110));
-    const [i, j] = pick(far.length ? far : all), place = PLACES[KIND[i + ',' + j]];
-    S.race = { id, k, x: blockC(i), z: roadC(j + 1), place, until: S.time + 150, board: [] };
+    const all = CITY.places.filter(P => P.k !== 'hq'), far = all.filter(P => farFromVans(P.rx, P.rz, 110));
+    const P = pick(far.length ? far : all), place = PLACES[P.k];
+    S.race = { id, k, x: P.rx, z: P.rz, place, until: S.time + 150, board: [] };
     msgAll(`🏁 Перегони! Хто перший доїде до «${place}» (🏁 на мапі) — отримає ${RACE_PRIZE} ₴`);
   } else {
     S.race = { id, k: 'checks', until: S.time + 120, sc: {}, board: [] };
@@ -2397,7 +2466,7 @@ function startGame() {
   initAudio(); $('start').style.display = 'none'; $('hud').style.display = 'block';
   if (isTouch) $('touch').style.display = 'block';
   S.mode = 'drive'; van.locked = false;
-  if (NET.role === 'guest') { van.pos.x -= 8 * Math.max(1, NET.n - 1); camPos.set(van.pos.x - 12, 6, van.pos.z); }
+  if (NET.role === 'guest') { van.pos.addScaledVector(fwd(), -8 * Math.max(1, NET.n - 1)); camPos.copy(van.pos).addScaledVector(fwd(), -12).setY(6); }
   else { S.day = Math.max(1, LS.get('vo-day', 1) | 0); S.wx = wxForDay(S.day); applyWeather(); planEvents(); planTasks(); seedCustomers(); }
   van.fuel = 1; setTimeout(checkAch, 2500);
   toast('Доброго ранку! Знайдіть людей з бульбашкою 👓? і запросіть на перевірку');
@@ -2421,31 +2490,33 @@ function startEvent() {
   const kinds = ['fair', 'road', 'tractor'].filter(k => k !== S.evLast), k = pick(kinds);
   const id = (S.evN = (S.evN || 0) + 1) * 10 + Math.floor(Math.random() * 10);
   if (k === 'fair') {
-    let i, j, tries = 0;
-    do { i = 1 + Math.floor(Math.random() * (N - 2)); j = 1 + Math.floor(Math.random() * (N - 2)); tries++; }
-    while (tries < 40 && ((i === HQ.i && j === HQ.j) || (i === WASH.i && j === WASH.j) || !farFromVans(blockC(i), blockC(j), 45)));
-    S.ev = { id, k, x: blockC(i), z: blockC(j), until: S.time + 100 };
+    // ярмарок на тротуарі якоїсь міської вулиці
+    const near = P => PLACE[P] && CITY.routes.map((r, k) => k).filter(k => Math.hypot(CITY.routes[k].mx - PLACE[P].ax, CITY.routes[k].mz - PLACE[P].az) < 30);
+    const bad = new Set([...(near('hq') || []), ...(near('wash') || [])]);
+    const C = CITY.routes.map((r, k) => k).filter(k => CITY.routes[k].len > 36 && !isVillage(CITY.routes[k].zone) && !bad.has(k));
+    let r, tries = 0; do { r = pick(C); tries++; } while (tries < 40 && !farFromVans(CITY.routes[r].mx, CITY.routes[r].mz, 45));
+    const R = CITY.routes[r];
+    S.ev = { id, k, r, x: R.mx, z: R.mz, until: S.time + 100 };
     let n = 0;
     for (const p of peds) {
       if (n >= 7) break;
       if (p.state !== 'walk' || p.flagged || !farFromVans(p.g.position.x, p.g.position.z, 50)) continue;
-      p.i = i; p.j = j; p.cx = blockC(i); p.cz = blockC(j); p.s = Math.random() * 8 * WALK; placePed(p); flag(p, true); n++;
+      sendPed(p, r); flag(p, true); n++;
     }
-    msgAll('🎪 На площі ярмарок — багато охочих перевірити зір! Дивись 🎪 на мапі');
+    msgAll('🎪 На вулиці ярмарок — багато охочих перевірити зір! Дивись 🎪 на мапі');
   } else if (k === 'road') {
-    let vert, x, z, tries = 0;
-    do {
-      vert = Math.random() < 0.5; const a = 1 + Math.floor(Math.random() * (N - 1)), m = 1 + Math.floor(Math.random() * (N - 2));
-      const along = (roadC(m) + roadC(m + 1)) / 2; x = vert ? roadC(a) : along; z = vert ? along : roadC(a); tries++;
-    } while (tries < 40 && (isDirt(x, z) || !farFromVans(x, z, 35)));
-    S.ev = { id, k, x, z, vert, until: S.time + 150 };
+    const C = ED.filter(e => e.type === 'asph' && e.len > 40 && !e.oneway && !CITY.bridges.some(b => b.e === e.id));
+    let e, q, tries = 0;
+    do { e = pick(C); q = CITY.at(e.line, e.len / 2); tries++; } while (tries < 40 && !farFromVans(q.x, q.z, 35));
+    S.ev = { id, k, e: e.id, s: e.len / 2, x: q.x, z: q.z, h: Math.atan2(q.dx, q.dz), w: e.w, until: S.time + 150 };
     msgAll('🚧 Ремонт дороги — проїзд перекрито, шукай об’їзд (🚧 на мапі)');
   } else {
-    const h = van.h, alongX = Math.abs(Math.sin(h)) > Math.abs(Math.cos(h));
-    const dir = (alongX ? Math.sin(h) : Math.cos(h)) >= 0 ? 1 : -1;
-    const road = roadC(Math.max(1, Math.min(N - 1, Math.round(((alongX ? van.pos.z : van.pos.x) + HALF) / CELL))));
-    const t = Math.max(-EDGE + 15, Math.min(EDGE - 15, (alongX ? van.pos.x : van.pos.z) + dir * 38));
-    S.ev = { id, k, vert: !alongX, road, dir, t, until: S.time + 80 };
+    // трактор виїжджає попереду буса на найближчій вулиці
+    const ne = nearEdge(van.pos.x, van.pos.z), e = ED[ne.e], q = CITY.at(e.line, ne.s);
+    const dir = q.dx * Math.sin(van.h) + q.dz * Math.cos(van.h) >= 0 ? 1 : -1;
+    const ev = { id, k, e: ne.e, dir: e.oneway || dir, s: ne.s, until: S.time + 80 };
+    graphMove(ev, 38, true);
+    S.ev = ev;
     msgAll('🚜 Попереду повільний трактор! Обганяй обережно');
   }
   S.evLast = k; evSync();
@@ -2462,8 +2533,7 @@ function updateEvents(dt) {
     const pose = carPose(ev), ahead = { x: Math.sin(pose.h), z: Math.cos(pose.h) };
     let blocked = false;
     for (const v of vansPos()) { const rx = v.x - pose.x, rz = v.z - pose.z, al = rx * ahead.x + rz * ahead.z, lat = Math.abs(rx * ahead.z - rz * ahead.x); if (al > 0 && al < 7 && lat < 2.6) blocked = true; }
-    if (!blocked) ev.t += ev.dir * 3.6 * dt;
-    if (Math.abs(ev.t) > EDGE) { endEvent(); return; }
+    if (!blocked && !graphMove(ev, 3.6 * dt, true)) { endEvent(); return; }
     tractorPose();
   }
   if (S.time > ev.until) endEvent();
@@ -2485,9 +2555,14 @@ function evSync() {
   EV.id = id; if (!ev) return;
   const g = new THREE.Group();
   if (ev.k === 'fair') {
-    [[-17, -17, '#e0453a'], [17, -17, '#f5d33a'], [-17, 17, '#5cb3e6'], [17, 17, '#39a86a']].forEach(([a, b, c]) => g.add(stall(ev.x + a, ev.z + b, c)));
-    const s1 = sign('ЯРМАРОК', 7, 1.6, '#e0453a', '#ffffff'); s1.position.set(ev.x, 4.6, ev.z + 18.6); g.add(s1);
-    const s2 = s1.clone(); s2.position.set(ev.x, 4.6, ev.z - 18.6); s2.rotation.y = Math.PI; g.add(s2);
+    const R = CITY.routes[ev.r] || CITY.routes[0], E = ED[R.edge], m = R.len / 2;
+    // ятки — на узбіччі тротуару, з боку будинків
+    [[-14, '#e0453a'], [-6, '#f5d33a'], [6, '#5cb3e6'], [14, '#39a86a']].forEach(([o, c]) => {
+      const q = CITY.at(R, Math.max(1, Math.min(R.len - 1, m + o))), ox = -q.dz * R.side * 1.6, oz = q.dx * R.side * 1.6;
+      const st = stall(q.x + ox, q.z + oz, c); st.rotation.y = Math.atan2(-ox, -oz); g.add(st);
+    });
+    const q = CITY.at(R, m), s1 = sign('ЯРМАРОК', 7, 1.6, '#e0453a', '#ffffff'); s1.material.side = THREE.DoubleSide;
+    s1.position.set(q.x - q.dz * R.side * 2.2, 4.6, q.z + q.dx * R.side * 2.2); s1.rotation.y = Math.atan2(q.dz * R.side, -q.dx * R.side); g.add(s1);
   } else if (ev.k === 'road') {
     const [bc, bg] = cv(256, 32); for (let k = 0; k < 8; k++) { bg.fillStyle = k % 2 ? '#ffffff' : '#e0453a'; bg.fillRect(k * 32, 0, 32, 32); }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(12, 0.45, 0.25), new THREE.MeshStandardMaterial({ map: tex(bc) })); bar.position.y = 1; g.add(bar);
@@ -2496,9 +2571,9 @@ function evSync() {
     for (const sx of [-4.5, -1.5, 1.5, 4.5]) for (const sz of [-1.6, 1.6]) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.8, 10), coneM); c.position.set(sx, 0.4, sz); g.add(c); }
     const sg = sign('РЕМОНТ', 3.4, 1.1, '#f5b400', '#1f2b36'); sg.position.set(0, 2.1, 0.14); g.add(sg);
     const sb = sg.clone(); sb.position.z = -0.14; sb.rotation.y = Math.PI; g.add(sb);
-    g.position.set(ev.x, 0, ev.z); if (!ev.vert) g.rotation.y = Math.PI / 2;
+    g.position.set(ev.x, 0, ev.z); g.rotation.y = ev.h; g.scale.x = Math.max(0.75, (ev.w || 12) / 11);
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    EV.col = ev.vert ? { x0: ev.x - 6.2, x1: ev.x + 6.2, z0: ev.z - 0.6, z1: ev.z + 0.6 } : { x0: ev.x - 0.6, x1: ev.x + 0.6, z0: ev.z - 6.2, z1: ev.z + 6.2 };
+    EV.col = obbC(ev.x, ev.z, 6.2 * g.scale.x, 0.6, ev.h);
     colliders.push(EV.col);
   } else if (ev.k === 'tractor') {
     const t = makeTractor(); scene.remove(t); g.add(t); g.userData.wheel = 0;
@@ -2517,25 +2592,34 @@ mbG.drawImage(gC, 0, 0, 2048, 2048, w2m(-WORLD / 2), w2m(-WORLD / 2), WORLD / MA
 // пагорби на мапі — легкі тіні
 for (let k = 0; k < 4000; k++) { const x = sr(-MAPW / 2, MAPW / 2), z = sr(-MAPW / 2, MAPW / 2), h = terrH(x, z); if (h <= 6 || onCRoad(x, z)) continue; mbG.fillStyle = `rgba(120,135,110,${Math.min(0.12, (h - 6) * 0.02)})`; mbG.beginPath(); mbG.arc(w2m(x), w2m(z), 9, 0, 7); mbG.fill(); }
 mbG.fillStyle = 'rgba(60,66,74,.78)';
-for (const c of colliders) if (!c.r && !c.car && (c.x1 - c.x0) * (c.z1 - c.z0) > 6) mbG.fillRect(w2m(c.x0), w2m(c.z0), (c.x1 - c.x0) / MAPW * MB, (c.z1 - c.z0) / MAPW * MB);
+for (const c of colliders) {
+  if (c.r || c.car) continue;
+  if (c.o) {
+    if (c.hw * c.hd * 4 < 6) continue;
+    mbG.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const x = c.cx + a * c.hw * c.c + b * c.hd * c.s, z = c.cz - a * c.hw * c.s + b * c.hd * c.c; mbG.lineTo(w2m(x), w2m(z)); } mbG.fill();
+  } else if ((c.x1 - c.x0) * (c.z1 - c.z0) > 6) mbG.fillRect(w2m(c.x0), w2m(c.z0), (c.x1 - c.x0) / MAPW * MB, (c.z1 - c.z0) / MAPW * MB);
+}
 mbG.fillStyle = 'rgba(45,86,64,.55)';
 for (const c of colliders) if (c.r && c.r > 0.5) { mbG.beginPath(); mbG.arc(w2m(c.cx), w2m(c.cz), Math.max(1.5, c.r / MAPW * MB), 0, 7); mbG.fill(); }
 mbG.fillStyle = 'rgba(207,232,245,.9)';
 for (const z of iceZones) { mbG.beginPath(); mbG.arc(w2m(z.x), w2m(z.z), z.r / MAPW * MB, 0, 7); mbG.fill(); }
 const PLACE_IC = { hq: '👓', wash: '🚿', square: '🎄', park: '⛸️', park2: '🌳', stadium: '⚽', church: '⛪', school: '🏫', market: '🧺', gas: '⛽', hospital: '🏥', factory: '🏭', farm: '🐄', lake: '🎣', forest: '🌲', mill: '🌾' };
 // підписи: назви місць, сіл; жовтим — квартали, де зараз багато клієнтів; 📍 — точки гравців
-const VILL = { n: 'с. Вишневе', s: 'с. Березівка', w: 'с. Заріччя', e: 'с. Соснівка' };
 const MAP_NAME = { square: 'Площа', park: 'Ковзанка', park2: 'Сквер' };
-const villName = (i, j) => j === 0 ? VILL.n : j === N - 1 ? VILL.s : i === 0 ? VILL.w : VILL.e;
+// назви головних вулиць — посередині найдовшої ділянки, вздовж дороги
+const STREET_LBL = [];
+{ const seen = new Set(); for (const e of [...CITY.edges].sort((a, b) => b.len - a.len)) { if (e.len < 45 || seen.has(e.name) || e.type !== 'asph' || e.name === 'Кільце на площі') continue; seen.add(e.name); const q = CITY.at(e.line, e.len / 2); let a = Math.atan2(q.dz, q.dx); if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI; STREET_LBL.push({ t: e.name, x: q.x, z: q.z, a }); } }
 function mapLabel(g, t, x, y, fs, col = '#1f2b36') {
   g.font = `800 ${fs}px ${FONT}`; g.lineJoin = 'round'; g.lineWidth = Math.max(3, fs / 3.5); g.strokeStyle = 'rgba(255,255,255,.93)';
   g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y);
 }
+// райони, де зараз багато охочих (ключ — номер району, значення — скільки людей)
+const HOT = {};
 function hotBlocks() {
-  const h = {};
+  const h = {}; for (const k in HOT) delete HOT[k];
   for (const p of peds) if (p.flagged && p.state === 'walk') {
-    const i = Math.floor((p.g.position.x + HALF) / CELL), j = Math.floor((p.g.position.z + HALF) / CELL);
-    if (i < 0 || j < 0 || i >= N || j >= N) continue; const key = i + ',' + j; h[key] = (h[key] || 0) + 1;
+    const key = CITY.zoneAt(p.g.position.x, p.g.position.z); h[key] = (h[key] || 0) + 1;
+    const o = HOT[key] || (HOT[key] = { x: 0, z: 0, n: 0 }); o.x += p.g.position.x; o.z += p.g.position.z; o.n++;
   }
   return h;
 }
@@ -2549,29 +2633,25 @@ function drawMap(g, size, cx, cz, span, big) {
   const hot = hotBlocks(), pulse = 0.85 + 0.15 * Math.sin(performance.now() / 260);
   for (const key in hot) {
     const n = hot[key]; if (n < 2) continue;
-    const [i, j] = key.split(',').map(Number), x0 = X(blockC(i) - CELL / 2 + 2), z0 = Z(blockC(j) - CELL / 2 + 2), w = (CELL - 4) * k;
-    g.fillStyle = `rgba(255,212,0,${Math.min(0.6, 0.18 + 0.1 * n) * pulse})`; g.fillRect(x0, z0, w, w);
-    g.strokeStyle = '#f5b400'; g.lineWidth = big ? 4 : 3; g.strokeRect(x0, z0, w, w);
-    if (big) mapLabel(g, `🔥${n}`, x0 + w - 18, z0 + w - 12, 14, '#8a5a00');
+    const o = HOT[key], x = X(o.x / o.n), z = Z(o.z / o.n), r = 34 * k;
+    g.fillStyle = `rgba(255,212,0,${Math.min(0.55, 0.16 + 0.1 * n) * pulse})`; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill();
+    g.strokeStyle = '#f5b400'; g.lineWidth = big ? 4 : 3; g.stroke();
+    if (big) mapLabel(g, `🔥${n}`, x + r * 0.7, z + r * 0.7, 14, '#8a5a00');
   }
   const ic = big ? 30 : 20;
   // села
-  if (big) {
-    mapLabel(g, VILL.n, X(0), Z(blockC(0)) - 2, 20, '#6b4a2b'); mapLabel(g, VILL.s, X(0), Z(blockC(N - 1)) - 2, 20, '#6b4a2b');
-    g.save(); g.translate(X(blockC(0)), Z(0)); g.rotate(-Math.PI / 2); mapLabel(g, VILL.w, 0, 0, 20, '#6b4a2b'); g.restore();
-    g.save(); g.translate(X(blockC(N - 1)), Z(0)); g.rotate(Math.PI / 2); mapLabel(g, VILL.e, 0, 0, 20, '#6b4a2b'); g.restore();
-  } else for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (kindOf(i, j) === 'village') {
-    const x = X(blockC(i)), z = Z(blockC(j)); if (x < -60 || z < -20 || x > size + 60 || z > size + 20) continue;
-    mapLabel(g, villName(i, j), x, z, 14, '#6b4a2b');
+  if (big && span < 700) for (const L of STREET_LBL) { g.save(); g.translate(X(L.x), Z(L.z)); g.rotate(L.a); mapLabel(g, L.t, 0, 0, 12, '#4b5560'); g.restore(); }
+  for (const v of CITY.villages) {
+    const x = X(v.x), z = Z(v.z); if (x < -80 || z < -20 || x > size + 80 || z > size + 20) continue;
+    mapLabel(g, v.name, x, z, big ? 18 : 14, '#6b4a2b');
   }
-  for (const key in KIND) {
-    const [i, j] = key.split(',').map(Number), kk = KIND[key];
-    g.font = `${ic}px sans-serif`; g.fillText(PLACE_IC[kk], X(blockC(i)), Z(blockC(j)));
-    mapLabel(g, MAP_NAME[kk] || PLACES[kk], X(blockC(i)), Z(blockC(j)) + (big ? 26 : 20), big ? 15 : 14);
+  for (const P of CITY.places) {
+    g.font = `${ic}px sans-serif`; g.fillText(PLACE_IC[P.k], X(P.x), Z(P.z));
+    mapLabel(g, MAP_NAME[P.k] || PLACES[P.k], X(P.x), Z(P.z) + (big ? 26 : 20), big ? 15 : 14);
   }
   if (S.ev && EV.g) {
     const ev = S.ev, ex = ev.k === 'tractor' ? EV.g.position.x : ev.x, ez = ev.k === 'tractor' ? EV.g.position.z : ev.z;
-    if (ev.k === 'road') { g.strokeStyle = '#e0453a'; g.lineWidth = big ? 7 : 5; g.beginPath(); if (ev.vert) { g.moveTo(X(ex - 6), Z(ez)); g.lineTo(X(ex + 6), Z(ez)); } else { g.moveTo(X(ex), Z(ez - 6)); g.lineTo(X(ex), Z(ez + 6)); } g.stroke(); }
+    if (ev.k === 'road') { const rx = -Math.cos(ev.h) * 7, rz = Math.sin(ev.h) * 7; g.strokeStyle = '#e0453a'; g.lineWidth = big ? 7 : 5; g.beginPath(); g.moveTo(X(ex - rx), Z(ez - rz)); g.lineTo(X(ex + rx), Z(ez + rz)); g.stroke(); }
     g.font = `${ic + 4}px sans-serif`; g.fillText({ fair: '🎪', road: '🚧', tractor: '🚜' }[ev.k], X(ex), Z(ez) - (ev.k === 'road' ? 14 : 0));
     if (big) mapLabel(g, { fair: 'Ярмарок', road: 'Ремонт дороги', tractor: 'Трактор' }[ev.k], X(ex), Z(ez) + 22, 14, '#b03a2e');
   }
@@ -2860,15 +2940,19 @@ function collideStatic() {
         if (d < m) { const imp = vanHit(d > 1e-4 ? dx / d : 1, d > 1e-4 ? dz / d : 0, m - d + 0.005); if (imp > 4) toast('💥 Обережно!', 'bump', 2); }
         continue;
       }
-      if (cx < c.x0 - 1.2 || cx > c.x1 + 1.2 || cz < c.z0 - 1.2 || cz > c.z1 + 1.2) continue;
-      const nx = Math.max(c.x0, Math.min(cx, c.x1)), nz = Math.max(c.z0, Math.min(cz, c.z1));
-      let dx = cx - nx, dz = cz - nz, d = Math.hypot(dx, dz);
+      // повернутий прямокутник — рахуємо в його власних координатах
+      let px = cx, pz = cz, x0 = c.x0, x1 = c.x1, z0 = c.z0, z1 = c.z1;
+      if (c.o) { const dx = cx - c.cx, dz = cz - c.cz; px = dx * c.c - dz * c.s; pz = dx * c.s + dz * c.c; x0 = -c.hw; x1 = c.hw; z0 = -c.hd; z1 = c.hd; }
+      if (px < x0 - 1.2 || px > x1 + 1.2 || pz < z0 - 1.2 || pz > z1 + 1.2) continue;
+      const toW = (a, b) => c.o ? [a * c.c + b * c.s, -a * c.s + b * c.c] : [a, b];
+      const nx = Math.max(x0, Math.min(px, x1)), nz = Math.max(z0, Math.min(pz, z1));
+      let dx = px - nx, dz = pz - nz, d = Math.hypot(dx, dz);
       if (d < 1e-4) {   // центр усередині — виштовхнути через найближчу грань
-        const l = cx - c.x0, r = c.x1 - cx, t = cz - c.z0, b = c.z1 - cz, mn = Math.min(l, r, t, b);
-        const n = mn === l ? [-1, 0] : mn === r ? [1, 0] : mn === t ? [0, -1] : [0, 1];
+        const l = px - x0, r = x1 - px, t = pz - z0, b = z1 - pz, mn = Math.min(l, r, t, b);
+        const n = toW(...(mn === l ? [-1, 0] : mn === r ? [1, 0] : mn === t ? [0, -1] : [0, 1]));
         vanHit(n[0], n[1], mn + VAN_R, !!c.car); continue;
       }
-      if (d < VAN_R) { const imp = vanHit(dx / d, dz / d, VAN_R - d + 0.005, !!c.car); if (imp > 4) toast(c.car ? '💥 Ой, зачепили припарковане авто!' : '💥 Обережно!', 'bump', 2); }
+      if (d < VAN_R) { const n = toW(dx / d, dz / d); const imp = vanHit(n[0], n[1], VAN_R - d + 0.005, !!c.car); if (imp > 4) toast(c.car ? '💥 Ой, зачепили припарковане авто!' : '💥 Обережно!', 'bump', 2); }
     }
   }
 }
@@ -3049,38 +3133,32 @@ function updatePeds(dt, t) {
   }
 }
 function updateTraffic(dt) {
+  const ev = S.ev, vans = [van.pos, ...rems().map(r => r.d)];
+  if (ev && ev.k === 'tractor' && EV.g) vans.push(EV.g.position);
   for (const c of traffic) {
-    const pose = carPose(c);
-    // зупинка перед бусом
-    const ahead = new THREE.Vector3(Math.sin(pose.h), 0, Math.cos(pose.h));
+    const pose = carPose(c), e = ED[c.e];
+    const ax = Math.sin(pose.h), az = Math.cos(pose.h);
     let blocked = false;
-    const ev = S.ev;
-    if (ev && ev.k === 'road' && c.vert === ev.vert && Math.abs(c.road - (ev.vert ? ev.x : ev.z)) < 1) {
-      const along = (ev.vert ? ev.z : ev.x) - c.t;
-      if (along * c.dir > 0 && Math.abs(along) < 9) { c.dir *= -1; c.cur = 0; }
+    // ремонт дороги: розвернутися перед загородженням
+    if (ev && ev.k === 'road' && ev.e === c.e) { const along = (ev.s - c.s) * c.dir; if (along > 0 && along < 10) { c.dir *= -1; c.cur = 0; if (e.oneway) c.dir = e.oneway; } }
+    // зупинка перед бусом, трактором і машиною попереду (у тому ж напрямку)
+    for (const vp of vans) {
+      const rx = vp.x - pose.x, rz = vp.z - pose.z; if (Math.abs(rx) > 9 || Math.abs(rz) > 9) continue;
+      const al = rx * ax + rz * az, lat = Math.abs(rx * az - rz * ax); if (al > 0 && al < 8 && lat < 2.2) blocked = true;
     }
-    const blockers = [van.pos, ...rems().map(r => r.d)];
-    if (ev && ev.k === 'tractor' && EV.g) blockers.push(EV.g.position);
-    for (const o of traffic) if (o !== c && o.vert === c.vert && o.road === c.road && o.dir === c.dir) blockers.push(o.g.position);
-    for (const vp of blockers) {
-      const rel = tmp.set(vp.x - pose.x, 0, vp.z - pose.z);
-      const along = rel.dot(ahead), lat = Math.abs(rel.x * ahead.z - rel.z * ahead.x);
-      if (along > 0 && along < 8 && lat < 2.2) blocked = true;
+    if (!blocked) for (const o of traffic) {
+      if (o === c) continue; const rx = o.g.position.x - pose.x, rz = o.g.position.z - pose.z; if (Math.abs(rx) > 9 || Math.abs(rz) > 9) continue;
+      const al = rx * ax + rz * az, lat = Math.abs(rx * az - rz * ax);
+      if (al > 0 && al < 7.5 && lat < 2 && Math.sin(o.g.rotation.y) * ax + Math.cos(o.g.rotation.y) * az > 0.2) { blocked = true; break; }
     }
     // червоне світло — зупинитись перед перехрестям
-    if (!tlGreen(c.vert, S.time + 1000)) {
-      const a = Math.round((c.road + HALF) / CELL);
-      for (let b = 1; b < N; b++) {
-        const d = (roadC(b) - c.t) * c.dir;
-        if (d > 8.5 && d < 14 && TLIGHTS.has(c.vert ? a + ',' + b : b + ',' + a)) blocked = true;
-      }
-    }
+    const nId = c.dir > 0 ? e.b : e.a, left = c.dir > 0 ? e.len - c.s : c.s, n = ND[nId];
+    if (n && n.light && left > 5 && left < 10.5) { const grp = Math.abs(Math.sin(pose.h - n.ref)) < 0.707 ? 0 : 1; if (!tlGreen(grp, S.time + 1000)) blocked = true; }
     if (c.stun > 0) { c.stun -= dt; blocked = true; }
     c.cur += ((blocked ? 0 : c.sp) - c.cur) * Math.min(1, dt * (blocked ? 6 : 1.5));
-    c.t += c.dir * c.cur * dt;
-    if (c.t > TRAF_T || c.t < -TRAF_T) { c.dir *= -1; c.t = Math.max(-TRAF_T + 1, Math.min(TRAF_T - 1, c.t)); }
+    graphMove(c, c.cur * dt, false);
     const q = carPose(c);
-    c.g.position.set(q.x, 0, q.z); c.g.rotation.y = q.h;
+    c.g.position.set(q.x, 0, q.z); c.g.rotation.y = angLerp(c.g.rotation.y, q.h, Math.min(1, dt * 7));
     for (const w of c.g.userData.wheels) w.rotation.x += c.cur * dt / 0.32;
   }
 }
@@ -3127,8 +3205,9 @@ function updateOrders(t) {
       const mate = !me && rems().find(r => ownerOk(o, r.id) && at(r.d.x, r.d.z, r.d.s));
       if (me || mate) {
         o.state = 'ready'; o.readyAt = S.time; NET.ts = 0;
-        const side = Math.floor(Math.random() * 4), n = [[0, -1], [1, 0], [0, 1], [-1, 0]][side], tg = rand(-10, 10);
-        o.x = blockC(o.i) + n[0] * 22.5 + (n[1] !== 0 ? tg : 0); o.z = blockC(o.j) + n[1] * 22.5 + (n[0] !== 0 ? tg : 0);
+        // точка вручення — на тротуарі, де жила ця людина
+        const R = CITY.routes[o.j] || CITY.routes[CITY.routes.length >> 1], q = CITY.at(R, R.len * rand(0.2, 0.8));
+        o.x = q.x; o.z = q.z;
         if (mate && !o.owner) { o.owner = mate.id; o.on = NET.nums[mate.id] || 2; }
         if (me && !o.owner && NET.role !== 'solo') { o.owner = NET.me; o.on = NET.n; }
         o.mk = ownerOk(o, NET.me); o.marker = deliveryMarker(o.x, o.z, o.mk);
@@ -3368,9 +3447,9 @@ function hostLost() {
 // ---------------------------------------------------------------- передача хоста: гра триває, навіть коли хост вийшов
 // позиція пішохода на його маршруті навколо кварталу (обернене до rectPos)
 function pedS(p) {
-  const W = WALK, L = 2 * W, x = Math.max(-W, Math.min(W, p.g.position.x - p.cx)), z = Math.max(-W, Math.min(W, p.g.position.z - p.cz));
-  const d = [Math.abs(z + W), Math.abs(x - W), Math.abs(z - W), Math.abs(x + W)], side = d.indexOf(Math.min(...d));
-  return side * L + [x + W, z + W, W - x, W - z][side];
+  const R = CITY.routes[p.j] || CITY.routes[0]; let best = 0, bd = 1e9;
+  for (let k = 0; k < R.pts.length; k++) { const d = (R.pts[k][0] - p.g.position.x) ** 2 + (R.pts[k][1] - p.g.position.z) ** 2; if (d < bd) { bd = d; best = R.cum[k]; } }
+  return best;
 }
 function becomeHost(ids) {
   if (NET.role === 'host') return;
@@ -3397,8 +3476,8 @@ function becomeHost(ids) {
   }
   for (const c of traffic) {
     const h = c.g.rotation.y;
-    c.dir = c.vert ? (Math.cos(h) >= 0 ? 1 : -1) : (Math.sin(h) >= 0 ? 1 : -1);
-    c.t = c.vert ? c.g.position.z : c.g.position.x; c.cur = c.sp; c.stun = 0;
+    const ne = nearEdge(c.g.position.x, c.g.position.z, true), q = CITY.at(ED[ne.e].line, ne.s);
+    c.e = ne.e; c.s = ne.s; c.dir = ED[ne.e].oneway || (q.dx * Math.sin(h) + q.dz * Math.cos(h) >= 0 ? 1 : -1); c.cur = c.sp; c.stun = 0;
   }
   for (const o of S.orders) {
     S.orderId = Math.max(S.orderId, o.id | 0);
@@ -3788,7 +3867,7 @@ function loop() {
 loop();
 
 // для автотестів
-window.__game = { MUS, CUT, renderer, scene, colliders, traffic, blockC, roadC, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, buyItem, SHOP, FRAMES, LENSES, OFFICE, newCustomer, updateVan, keys, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
+window.__game = { MUS, CUT, CITY, PLACE, SPAWN, renderer, scene, colliders, traffic, iceZones, S, van, peds, openCheck, flag, camera, NET, ROOM, WS, UP, EV, V, startEvent, endDay, newDay, applyWeather, emote, setColor, buyUp, openMenu, closeMenu, bank: () => BANK, setBank: v => { BANK = v; }, ACHS, ACH, REC, ST, startTask, startRace, askRace, chat, passOrder, setSticker, unlock, buyItem, SHOP, FRAMES, LENSES, OFFICE, newCustomer, updateVan, keys, holOf, repAdd, gas: () => gasZone, refuel, WP, setWP, hotBlocks, toggleBigMap };
 }
 
 new GLTFLoader().parse(MODELS_GLB.buffer.slice(MODELS_GLB.byteOffset, MODELS_GLB.byteOffset + MODELS_GLB.byteLength), '', g => {
