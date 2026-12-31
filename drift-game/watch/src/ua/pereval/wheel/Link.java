@@ -21,7 +21,6 @@ final class Link {
     private volatile boolean running;
     private WsClient client;
     private String sample;
-    private boolean centre;
 
     Link(String host, int port, boolean tls, String code, Listener listener) {
         this.host = host;
@@ -58,13 +57,6 @@ final class Link {
         String s = "g," + Math.round(x / n * 1000) + "," + Math.round(y / n * 1000) + "," + Math.round(z / n * 1000) + "," + millis;
         synchronized (lock) {
             sample = s;
-            lock.notifyAll();
-        }
-    }
-
-    void centre() {
-        synchronized (lock) {
-            centre = true;
             lock.notifyAll();
         }
     }
@@ -118,17 +110,13 @@ final class Link {
         try {
             while (true) {
                 String s;
-                boolean c;
                 synchronized (lock) {
-                    if (client == mine && sample == null && !centre) lock.wait(1000);
+                    if (client == mine && sample == null) lock.wait(1000);
                     if (client != mine || !running) return;
                     s = sample;
-                    c = centre;
                     sample = null;
-                    centre = false;
                 }
                 if (s != null) mine.send(s);
-                if (c) mine.send("c");
                 long now = System.currentTimeMillis();
                 if (Math.abs(now - lastPing) > PING_EVERY) {
                     lastPing = now;

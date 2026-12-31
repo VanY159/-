@@ -15,14 +15,7 @@ func drive(car: Car, dt: float) -> void:
 	var err := -wrapf(want_course - car.course, -PI, PI)   # + = праворуч
 	var want_rate := 2.0 * v * sin(err) / maxf(to.length(), 1.0)
 
-	var sharpest := 0.0
-	var s := 0.0
-	while s < v * 1.5:
-		sharpest = maxf(sharpest, absf(track.curvature_at(car.progress + s)))
-		s += 3.0
-	var safe := sqrt(car.drift_accel * 0.82 / maxf(sharpest, 0.002))
-	car.throttle = 1.0 if v < safe else (0.35 if v < safe * 1.12 else 0.0)
-	car.brake = 0.8 if v > safe * 1.25 else 0.0
+	pedals(car)
 	car.handbrake = false
 	_kick -= dt
 
@@ -42,3 +35,17 @@ func drive(car: Car, dt: float) -> void:
 		if _kick > 0.0:
 			car.handbrake = true
 			car.steer = signf(want_rate)
+
+
+## Газ і гальмо перед поворотом. Ними ж їде гравець із кермом-годинником: педалей у нього немає.
+static func pedals(car: Car) -> void:
+	var track := car.track
+	var v := maxf(car.speed, 4.0)
+	var sharpest := 0.0
+	var s := 0.0
+	while s < v * 1.5:
+		sharpest = maxf(sharpest, absf(track.curvature_at(car.progress + s)))
+		s += 3.0
+	var safe := sqrt(car.drift_accel * 0.82 / maxf(sharpest, 0.002))
+	car.throttle = 1.0 if v < safe else (0.35 if v < safe * 1.12 else 0.0)
+	car.brake = 0.8 if v > safe * 1.25 else 0.0

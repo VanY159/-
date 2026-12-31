@@ -1,5 +1,7 @@
 // Кермо з годинника: приймає напрям сили тяжіння з датчика, перетворює на кут керма -1..1.
-// Гра (scripts/game.gd) читає window.wheel: on, steer, hand; викликає setState() і buzz().
+// Гра (scripts/game.gd) читає window.wheel: on, steer, hand, lost; викликає setState(), take() і buzz().
+// Під час гри екран чіпати не треба: старт, повтор і продовження - жестами керма,
+// а рівне положення береться щоразу під час відліку.
 'use strict';
 
 const WheelMath = (() => {
@@ -49,13 +51,30 @@ const WheelMath = (() => {
 			return t < this.until;
 		}
 	}
-	return { calibrate, steer, angle, norm, Flick };
+	// Нове «рівно» з поз, зібраних під час відліку. null, якщо рука рухалась або кермо явно повернуте.
+	const recentre = (cal, poses) => {
+		if (poses.length < 5) return null;
+		const mean = norm(poses.reduce((a, v) => a.map((c, i) => c + v[i]), [0, 0, 0]));
+		if (poses.some((p) => dot(p, mean) < Math.cos(12 * Math.PI / 180))) return null;
+		return Math.abs(angle(cal, mean)) < 30 * Math.PI / 180 ? { ...cal, zero: mean } : null;
+	};
+
+	// Жест «тримай»: спрацьовує один раз, коли умова не переривається ms мілісекунд.
+	class Hold {
+		constructor(ms) { this.ms = ms; this.since = null; }
+		push(yes, now) {
+			if (!yes) { this.since = null; return 0; }
+			this.since ??= now;
+			return Math.min(1, (now - this.since) / this.ms);
+		}
+	}
+	return { calibrate, steer, angle, norm, recentre, Flick, Hold };
 })();
 
 if (typeof module !== 'undefined') module.exports = WheelMath;
 
 if (typeof window !== 'undefined') {
-	const wheel = window.wheel = { on: false, steer: 0, hand: false, setState, buzz };
+	const wheel = window.wheel = { on: false, steer: 0, hand: false, lost: false, setState, take, buzz };
 	const STALE = 500;
 	const store = {
 		get(k) { try { return JSON.parse(localStorage.getItem('wheel.' + k)); } catch { return null; } },
@@ -63,11 +82,15 @@ if (typeof window !== 'undefined') {
 	};
 	let ws = null, wanted = false, retry = 0, peer = false, state = 'menu', cal = store.get('cal');
 	let g = null, lastT = 0, seen = -1e9, flick = new WheelMath.Flick(), calibrating = false, lock = null, collect = null;
+	let straight = [], go = false, armed = false, entered = 0, tries = 0;
+	const turn = new WheelMath.Hold(1000), still = new WheelMath.Hold(1500);
 
 	document.head.insertAdjacentHTML('beforeend', `<style>
 #wheel-open,#wheel button{font:600 17px/1.2 system-ui,sans-serif;color:#f6efe2;background:#2b1f31d9;border:0;border-radius:10px;padding:14px 18px;min-height:48px;cursor:pointer}
 #wheel-open{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));z-index:5}
 #wheel-lost{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:5;background:#c9372c;padding:10px 16px;border-radius:10px;white-space:nowrap}
+#wheel-tip{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;overflow:hidden;color:#f6efe2;background:#2b1f31e6;padding:14px 20px;border-radius:10px;font:600 19px/1.2 system-ui,sans-serif;text-align:center;width:max-content;max-width:86vw;box-sizing:border-box}
+#wheel-tip i{position:absolute;inset:0;background:#e8742c;transform-origin:left;transform:scaleX(0)}#wheel-tip span{position:relative}
 #wheel{position:fixed;inset:0;z-index:6;overflow:auto;background:#1f1624f2;display:flex;touch-action:manipulation}
 #wheel section{margin:auto;width:min(560px,100%);padding:24px;box-sizing:border-box}
 #wheel h2{margin:0 0 6px;font-size:30px}#wheel p{margin:0 0 16px;font-weight:400}
@@ -82,11 +105,12 @@ if (typeof window !== 'undefined') {
 @media (orientation:landscape) and (max-height:500px){
 #wheel section{width:min(860px,100%);padding:14px 24px;display:grid;grid-template-columns:1fr 1fr;column-gap:32px;align-items:center}
 #wheel h2{font-size:24px}#wheel p,#wheel .row{margin-bottom:10px}#wheel-live{grid-column:2;grid-row:1/span 5}}
-#wheel [hidden],#wheel[hidden],#wheel-open[hidden],#wheel-lost[hidden]{display:none}
+#wheel [hidden],#wheel[hidden],#wheel-open[hidden],#wheel-lost[hidden],#wheel-tip[hidden]{display:none}
 </style>`);
 	document.body.insertAdjacentHTML('beforeend', `
 <button id="wheel-open" hidden>Кермо з годинника</button>
 <div id="wheel-lost" role="status" hidden>Годинник не на зв'язку</div>
+<div id="wheel-tip" role="status" hidden><i></i><span></span></div>
 <div id="wheel" hidden><section>
 <h2>Кермо з годинника</h2>
 <p>Відкрий на годиннику застосунок «Кермо» і введи код з його екрана.</p>
@@ -103,9 +127,35 @@ if (typeof window !== 'undefined') {
 	const fresh = () => performance.now() - seen < STALE;
 
 	function setState(next) {
+		if (next === 'race' && state === 'count' && cal) {
+			const now = performance.now();
+			const fixed = WheelMath.recentre(cal, straight.filter((p) => now - p[1] < 700).map((p) => p[0]));
+			if (fixed) { cal = fixed; store.set('cal', cal); }
+		}
 		state = next;
+		straight = []; go = armed = false; entered = performance.now();
 		$('wheel-open').hidden = next !== 'menu';
-		if (next === 'race') { $('wheel').hidden = true; awake(); }
+		if (next !== 'menu') { $('wheel').hidden = true; awake(); }
+	}
+
+	function take() { const was = go; go = false; return was; }
+
+	// Жести замість кнопок. Повертає [текст, частка виконання].
+	function gesture(now) {
+		if (!wheel.on || !$('wheel').hidden) { turn.push(false); still.push(false); return ['', 0]; }
+		if (state === 'count') return ['Тримай кермо рівно', 0];
+		let done = 0, text = '';
+		if (state === 'menu') {
+			// спершу кермо має побувати рівно, щоб останній поворот заїзду не запустив новий
+			if (Math.abs(wheel.steer) < 0.3 && now - entered > 1500) armed = true;
+			done = turn.push(armed && wheel.steer > 0.75, now);
+			text = 'Поверни кермо праворуч і тримай, щоб їхати';
+		} else if (state === 'hold') {
+			done = still.push(Math.abs(wheel.steer) < 0.25, now);
+			text = 'Тримай кермо рівно, щоб їхати далі';
+		}
+		if (done >= 1) { go = true; armed = false; turn.push(false); still.push(false); buzz(80); }
+		return [text, done];
 	}
 
 	function buzz(ms) { if (ws?.readyState === 1 && peer) ws.send('buzz:' + Math.round(ms)); }
@@ -139,9 +189,9 @@ if (typeof window !== 'undefined') {
 			peer = m === 'peer:1';
 			status(peer ? 'Годинник під\'єднано.' : 'Чекаю на годинник. Перевір код і чи відкритий там «Кермо».', peer);
 			store.set('code', $('wheel-code').value);
+			if (peer && cal && !calibrating) closeSoon();
 			return;
 		}
-		if (m === 'c') { if (cal && g) { cal.zero = g; store.set('cal', cal); } return; }
 		const p = m.split(',');
 		if (p[0] !== 'g' || p.length !== 5) return;
 		const n = p.slice(1).map(Number);
@@ -152,6 +202,8 @@ if (typeof window !== 'undefined') {
 		g = WheelMath.norm(raw.map((v, i) => g && k < 1 ? g[i] + (v - g[i]) * k : v));
 		seen = performance.now();
 		collect?.push(raw);
+		if (state === 'count') straight.push([raw, seen]);
+		if (!cal && !calibrating && !tries && !$('wheel').hidden) calibrate();
 		if (cal && !calibrating) {
 			wheel.steer = WheelMath.steer(cal, g);
 			wheel.hand = flick.push(wheel.steer, t);
@@ -169,8 +221,11 @@ if (typeof window !== 'undefined') {
 		return WheelMath.norm(all.reduce((a, v) => a.map((c, i) => c + v[i]), [0, 0, 0]));
 	}
 
+	async function closeSoon() { await sleep(1800); if (cal && !calibrating) $('wheel').hidden = true; }
+
 	async function calibrate() {
 		calibrating = true;
+		tries++;
 		wheel.steer = 0; wheel.hand = false;
 		$('wheel-cal').disabled = true;
 		try {
@@ -186,7 +241,12 @@ if (typeof window !== 'undefined') {
 			flick = new WheelMath.Flick();
 			store.set('cal', cal);
 			$('wheel-hint').textContent = 'Готово! ' + HINT;
-		} catch (e) { $('wheel-hint').textContent = e.message; }
+			tries = 0;
+			closeSoon();
+		} catch (e) {
+			$('wheel-hint').textContent = e.message + (tries < 4 ? ' Зараз спробуємо ще раз.' : '');
+			if (tries < 4) { await sleep(4500); if (!$('wheel').hidden && fresh()) return calibrate(); }
+		}
 		calibrating = false;
 		$('wheel-cal').disabled = false;
 		$('wheel-cal').textContent = 'Калібрувати ще раз';
@@ -196,12 +256,17 @@ if (typeof window !== 'undefined') {
 		const live = fresh();
 		wheel.on = Boolean(wanted && cal && live && !calibrating);
 		if (!wheel.on) { wheel.steer = 0; wheel.hand = false; }
-		$('wheel-lost').hidden = !(state === 'race' && wanted && cal && !live);
+		wheel.lost = Boolean(wanted && cal && performance.now() - seen > 1200);
+		$('wheel-lost').hidden = !((state === 'race' || state === 'hold') && wanted && cal && !live);
+		const [tip, part] = gesture(performance.now());
+		$('wheel-tip').hidden = !tip;
+		$('wheel-tip').lastChild.textContent = tip;
+		$('wheel-tip').firstChild.style.transform = `scaleX(${part})`;
 		if ($('wheel').hidden) return;
 		$('wheel-live').hidden = !live && !calibrating;
 		$('wheel-off').hidden = !wanted;
 		$('wheel-dial').style.transform = `rotate(${wheel.steer * 90}deg)`;
-		if (live && !cal && !calibrating && !$('wheel-hint').textContent) $('wheel-hint').textContent = 'Датчик чути. Тепер калібрування: три пози по три секунди.';
+		if (live && !cal && !calibrating && !$('wheel-hint').textContent) $('wheel-hint').textContent = 'Датчик чути.';
 		if (live && cal && !calibrating && !$('wheel-hint').textContent) $('wheel-hint').textContent = HINT;
 	}, 50);
 	setInterval(() => { if (ws?.readyState === 1) ws.send('ping'); }, 15000);
@@ -217,6 +282,8 @@ if (typeof window !== 'undefined') {
 	};
 	$('wheel-open').onclick = () => { $('wheel').hidden = false; };
 	$('wheel-close').onclick = () => { $('wheel').hidden = true; document.getElementById('canvas').focus(); };
-	$('wheel-cal').onclick = calibrate;
+	$('wheel-cal').onclick = () => { tries = 0; calibrate(); };
 	$('wheel-off').onclick = () => { wanted = false; clearTimeout(retry); if (ws) ws.close(); peer = false; status('Кермо вимкнено.'); lock?.release(); };
+	// код уже відомий: під'єднуємось самі
+	if ($('wheel-code').value.replace(/\D/g, '').length === 6) { wanted = true; connect(); }
 }

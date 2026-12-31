@@ -26,6 +26,8 @@ var demo := false   ## заїзд веде бот (для тестів і зап
 
 ## Кермо з годинника, лише у веб-версії: web/wheel.js -> window.wheel
 var _wheel: JavaScriptObject = null
+var _wheel_race := false   ## заїзд почато з кермом: торкатись екрана не треба
+var _stuck := 0.0
 var _bot := Autopilot.new()
 var _count := 0.0
 var _count_shown := -1
@@ -108,8 +110,10 @@ func start_race() -> void:
 	get_tree().paused = false
 	audio.start()
 	state = State.COUNTDOWN
-	_tell_wheel("race")
-	if _wheel_on():
+	_tell_wheel("count")
+	_wheel_race = _wheel_on()
+	_stuck = 0.0
+	if _wheel_race:
 		hud.set_touch(true)   # газ сам, кнопки на екрані лишаються
 	score.reset()
 	fx.clear()
@@ -151,20 +155,23 @@ func finish() -> void:
 			best_chain = score.best_chain, best_lap = _best_lap, hits = _hits})
 
 
-func set_paused(on: bool) -> void:
+## by_hand: гравець сам натиснув паузу, тож кермо її не зніме.
+func set_paused(on: bool, by_hand := true) -> void:
 	if on == get_tree().paused or not state in [State.COUNTDOWN, State.RACE]:
 		return
 	get_tree().paused = on
 	touch.visible = hud.touch_mode and not on
 	if on:
 		hud.show_pause()
+		_tell_wheel("hold" if _wheel_race and not by_hand else "pause")
 	else:
 		hud.show_race()
+		_tell_wheel("count" if state == State.COUNTDOWN else "race")
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		set_paused(true)
+		set_paused(true, false)
 
 
 # --- введення --------------------------------------------------------------------
@@ -177,9 +184,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("camera") and state == State.RACE:
 		hud.popup(camera.next_mode())
 	elif event.is_action_pressed("reset") and state == State.RACE and not get_tree().paused:
-		score.crash()
-		car.place(car.progress)
-		camera.snap(car)
+		_back_to_track()
+
+
+func _back_to_track() -> void:
+	score.crash()
+	car.place(car.progress)
+	camera.snap(car)
+	_stuck = 0.0
+	_wrong_way = 0.0
 
 
 func _input(event: InputEvent) -> void:
@@ -217,6 +230,8 @@ func _read_controls() -> void:
 	touch.wheel_steer = NAN
 	if _wheel_on() and touch.steer == 0.0:
 		car.steer = clampf(float(_wheel.steer), -1.0, 1.0)
+		if not touch.brake:
+			Autopilot.pedals(car)
 		car.handbrake = car.handbrake or bool(_wheel.hand)
 		touch.wheel_steer = car.steer
 
@@ -238,7 +253,21 @@ func _buzz(ms: int) -> void:
 
 # --- цикл ------------------------------------------------------------------------
 
+## Старт, повтор і пауза без рук на екрані.
+func _wheel_commands() -> void:
+	if _wheel == null:
+		return
+	if bool(_wheel.take()):
+		if get_tree().paused:
+			set_paused(false)
+		elif state in [State.MENU, State.FINISH]:
+			start_race()
+	elif _wheel_race and state == State.RACE and not get_tree().paused and bool(_wheel.lost):
+		set_paused(true, false)
+
+
 func _process(delta: float) -> void:
+	_wheel_commands()
 	if get_tree().paused:
 		return
 	delta = minf(delta, 0.1)
@@ -277,6 +306,7 @@ func _tick_countdown(delta: float) -> void:
 		audio.play("beep")
 	if _count <= 0.0:
 		state = State.RACE
+		_tell_wheel("race")
 		hud.big("Газ!")
 		audio.play("go")
 
@@ -295,7 +325,12 @@ func _track_laps(delta: float) -> void:
 		_lap_time = 0.0
 	var along := car.velocity().dot(track.tangents[car.track_index])
 	_wrong_way = _wrong_way + delta if along < -3.0 and car.speed > 0.0 else 0.0
-	if _wrong_way > 1.2:
+	if _wheel_race:   # задньої передачі на кермі немає, тож вертаємо самі
+		_stuck = _stuck + delta if absf(car.speed) < 2.5 else 0.0
+		if _stuck > 2.0 or _wrong_way > 2.0:
+			_back_to_track()
+			hud.popup("Повертаю на трасу", Hud.CREAM)
+	elif _wrong_way > 1.2:
 		_wrong_way = 0.0
 		hud.popup("Не туди! R повертає на трасу" if not hud.touch_mode else "Не туди!", Hud.RED)
 

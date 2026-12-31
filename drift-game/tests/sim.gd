@@ -111,46 +111,54 @@ func _init() -> void:
 	check(drift_time / t > 0.3, "траса провокує дрифт")
 
 	# 7. "людина з клавіатурою": кермо лише -1/0/1, рішення раз на 0.12 с, затримка 0.18 с
-	car.place(track.start_progress() - 8.0)
-	score = DriftScore.new()
-	live[0] = score
-	bot = Autopilot.new()
-	hits[0] = 0
-	var mind := Car.new()   # людина уявляє, де машина буде за час її реакції
-	mind.track = track
-	travelled = 0.0
-	drift_time = 0.0
-	last = car.progress
-	t = 0.0
-	var queue: Array = []
-	var held: Array = [0.0, 0.0, 0.0, false]
-	var tick := 0
-	while travelled < track.length * 3.0 and t < 400.0:
-		if tick % 14 == 0:
-			for key: String in ["position", "course", "speed", "slip", "slip_rate", "turn_rate", "steer_smooth", "drifting", "track_index", "progress", "lateral", "throttle", "brake", "steer", "handbrake"]:
-				mind.set(key, car.get(key))
-			for i in 22:
-				mind.simulate(DT)
-			bot.drive(mind, DT * 14)
-			var s := 0.0 if absf(mind.steer) < 0.3 else signf(mind.steer)
-			queue.append([t + 0.18, [s, roundf(mind.throttle + 0.2), roundf(mind.brake), mind.handbrake]])
-		while queue.size() > 0 and queue[0][0] <= t:
-			held = queue.pop_front()[1]
-		car.steer = held[0]
-		car.throttle = held[1]
-		car.brake = held[2]
-		car.handbrake = held[3]
-		car.simulate(DT)
-		score.update(car, DT)
-		travelled += wrapf(car.progress - last, -track.length / 2.0, track.length / 2.0)
+	# і "людина з кермом": поворот плавний, затримка 0.22 с, газ і гальмо сама машина
+	for wheel: bool in [false, true]:
+		car.place(track.start_progress() - 8.0)
+		score = DriftScore.new()
+		live[0] = score
+		bot = Autopilot.new()
+		hits[0] = 0
+		var mind := Car.new()   # людина уявляє, де машина буде за час її реакції
+		mind.track = track
+		travelled = 0.0
+		drift_time = 0.0
 		last = car.progress
-		if car.drifting:
-			drift_time += DT
-		t += DT
-		tick += 1
-	score.bank()
-	print("клавіатурний гравець: %.1f с, удари: %d, у дрифті %.0f%%, очки %d, найкращий ланцюжок %d" % [t, hits[0], 100.0 * drift_time / t, score.total, score.best_chain])
-	check(travelled >= track.length * 3.0 and hits[0] <= 6, "з клавіатури й реакцією людини керовано (до 2 ударів на коло)")
+		t = 0.0
+		var queue: Array = []
+		var held: Array = [0.0, 0.0, 0.0, false]
+		var tick := 0
+		while travelled < track.length * 3.0 and t < 400.0:
+			if tick % 14 == 0:
+				for key: String in ["position", "course", "speed", "slip", "slip_rate", "turn_rate", "steer_smooth", "drifting", "track_index", "progress", "lateral", "throttle", "brake", "steer", "handbrake"]:
+					mind.set(key, car.get(key))
+				for i in 22:
+					mind.simulate(DT)
+				bot.drive(mind, DT * 14)
+				var s := 0.0 if absf(mind.steer) < 0.3 else signf(mind.steer)
+				if wheel:
+					queue.append([t + 0.22, [mind.steer, 1.0, 0.0, mind.handbrake]])
+				else:
+					queue.append([t + 0.18, [s, roundf(mind.throttle + 0.2), roundf(mind.brake), mind.handbrake]])
+			while queue.size() > 0 and queue[0][0] <= t:
+				held = queue.pop_front()[1]
+			car.steer = held[0]
+			car.throttle = held[1]
+			car.brake = held[2]
+			car.handbrake = held[3]
+			if wheel:
+				Autopilot.pedals(car)
+			car.simulate(DT)
+			score.update(car, DT)
+			travelled += wrapf(car.progress - last, -track.length / 2.0, track.length / 2.0)
+			last = car.progress
+			if car.drifting:
+				drift_time += DT
+			t += DT
+			tick += 1
+		score.bank()
+		print(("гравець із кермом" if wheel else "клавіатурний гравець") + ": %.1f с, удари: %d, у дрифті %.0f%%, очки %d, найкращий ланцюжок %d" % [t, hits[0], 100.0 * drift_time / t, score.total, score.best_chain])
+		check(travelled >= track.length * 3.0 and hits[0] <= 6, ("з кермом без педалей" if wheel else "з клавіатури й реакцією людини") + " керовано (до 2 ударів на коло)")
+		mind.free()
 
 	# 8. випадкове керування не ламає модель
 	var rng := RandomNumberGenerator.new()
@@ -169,7 +177,6 @@ func _init() -> void:
 	check(finite and worst < Track.RAIL, "500 с хаотичного керування: без NaN і без вильоту")
 
 	track.free()
-	mind.free()
 	car.free()
 	print("ПРОВАЛЕНО: %d" % failed if failed else "УСЕ ДОБРЕ")
 	quit(1 if failed else 0)

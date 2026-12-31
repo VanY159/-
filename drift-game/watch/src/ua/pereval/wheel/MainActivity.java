@@ -8,12 +8,11 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Bundle;
 import android.os.Vibrator;
-import android.view.View;
 import android.view.WindowManager;
 
 import java.security.SecureRandom;
 
-/** Годинник як кермо: читає нахил руки й шле його грі. Торкання екрана = «кермо зараз рівно». */
+/** Годинник як кермо: читає нахил руки й шле його грі. Торкатися екрана не треба. */
 public final class MainActivity extends Activity implements SensorEventListener, Link.Listener {
     private DialView dial;
     private SensorManager sensors;
@@ -33,12 +32,6 @@ public final class MainActivity extends Activity implements SensorEventListener,
         dial = new DialView(this);
         String code = code();
         dial.code = code.substring(0, 3) + " " + code.substring(3);
-        dial.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (link != null) link.centre();
-                buzz(30);
-            }
-        });
         setContentView(dial);
     }
 
@@ -87,7 +80,7 @@ public final class MainActivity extends Activity implements SensorEventListener,
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 if (link == null) return;
-                if (game) show(true, false, "Кермо готове\nторкнись = рівно");
+                if (game) show(true, false, "Кермо готове");
                 else if (online) show(false, false, "Введи код\nу грі");
                 else show(false, true, "Немає зв'язку\n" + (error == null ? "" : error));
             }
