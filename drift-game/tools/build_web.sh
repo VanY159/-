@@ -7,4 +7,5 @@ touch build/.gdignore
 "${GODOT:-godot}" --headless --path . --export-release Web build/web/index.html
 gzip -9 -c build/web/index.wasm > build/web/index.wasm.bin
 rm -f build/web/index.wasm
+cp web/wheel.js build/web/
 ls -la build/web

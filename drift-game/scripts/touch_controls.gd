@@ -12,6 +12,10 @@ var _reach := 105.0    ## скільки тягнути до повного ке
 var steer := 0.0
 var handbrake := false
 var brake := false
+var wheel_steer := NAN:   ## кермо з годинника: повзунок лише показує його
+	set(v):
+		wheel_steer = v
+		queue_redraw()
 
 var _roles := {}       ## індекс пальця -> "steer" | "hand" | "brake"
 var _pad := Rect2()
@@ -95,7 +99,8 @@ func _draw() -> void:
 	for s: float in [-1.0, 1.0]:
 		var tip := c + Vector2(s * (_pad.size.x * 0.5 - 25.0), 0)
 		draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-s * 24, -18), tip + Vector2(-s * 24, 18)]), Color(CREAM, 0.7))
-	draw_circle(c + Vector2(steer * _reach * 0.85, 0), 46.0, Color(CREAM, 0.9 if steer != 0.0 else 0.55))
+	var shown := steer if is_nan(wheel_steer) else wheel_steer
+	draw_circle(c + Vector2(shown * _reach * 0.85, 0), 46.0, Color(CREAM if is_nan(wheel_steer) else YELLOW, 0.9 if shown != 0.0 else 0.55))
 	draw_circle(_hand, 88.0, Color(YELLOW, 0.95 if handbrake else 0.62))
 	draw_string(font, _hand + Vector2(-88, 10), "ДРИФТ", HORIZONTAL_ALIGNMENT_CENTER, 176, 32, Color("2b1f31"))
 	draw_circle(_brake, 52.0, Color(CREAM, 0.6) if brake else dark)

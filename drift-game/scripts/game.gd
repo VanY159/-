@@ -24,6 +24,8 @@ var score := DriftScore.new()
 var best_score := 0
 var demo := false   ## заїзд веде бот (для тестів і запису відео)
 
+## Кермо з годинника, лише у веб-версії: web/wheel.js -> window.wheel
+var _wheel: JavaScriptObject = null
 var _bot := Autopilot.new()
 var _count := 0.0
 var _count_shown := -1
@@ -44,7 +46,10 @@ func _ready() -> void:
 	hud.set_track(track)
 	_load()
 
+	if OS.has_feature("web"):
+		_wheel = JavaScriptBridge.get_interface("wheel")
 	car.wall_hit.connect(_on_wall_hit)
+	car.drift_started.connect(func() -> void: _buzz(35))
 	score.banked.connect(func(points: int, m: int) -> void:
 		hud.popup("+%s" % Hud.spaced(points))
 		audio.play("bank", 0.9 + 0.06 * m))
@@ -96,12 +101,16 @@ func open_menu() -> void:
 	camera.orbiting = true
 	touch.visible = false
 	hud.show_menu(best_score)
+	_tell_wheel("menu")
 
 
 func start_race() -> void:
 	get_tree().paused = false
 	audio.start()
 	state = State.COUNTDOWN
+	_tell_wheel("race")
+	if _wheel_on():
+		hud.set_touch(true)   # газ сам, кнопки на екрані лишаються
 	score.reset()
 	fx.clear()
 	car.place(track.start_progress() - 9.0)
@@ -124,6 +133,7 @@ func start_race() -> void:
 func finish() -> void:
 	score.bank()
 	state = State.FINISH
+	_tell_wheel("menu")
 	touch.visible = false
 	camera.orbiting = true
 	var medal := "Фініш"
@@ -204,6 +214,26 @@ func _read_controls() -> void:
 		if touch.brake:
 			car.brake = 1.0
 		car.throttle = 0.0 if car.brake > 0.0 else 1.0
+	touch.wheel_steer = NAN
+	if _wheel_on() and touch.steer == 0.0:
+		car.steer = clampf(float(_wheel.steer), -1.0, 1.0)
+		car.handbrake = car.handbrake or bool(_wheel.hand)
+		touch.wheel_steer = car.steer
+
+
+func _wheel_on() -> bool:
+	return _wheel != null and bool(_wheel.on)
+
+
+func _tell_wheel(what: String) -> void:
+	if _wheel != null:
+		_wheel.setState(what)
+
+
+## Віддача в руку: годинник вібрує на зриві в занос і на ударі.
+func _buzz(ms: int) -> void:
+	if state == State.RACE and _wheel_on():
+		_wheel.buzz(ms)
 
 
 # --- цикл ------------------------------------------------------------------------
@@ -276,6 +306,7 @@ func _on_wall_hit(strength: float) -> void:
 	_hits += 1
 	camera.shake(clampf(strength * 0.09, 0.3, 1.0))
 	audio.play("hit", randf_range(0.9, 1.1))
+	_buzz(180)
 	score.crash()
 
 
