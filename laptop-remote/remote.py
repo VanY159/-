@@ -7,6 +7,8 @@
   --reset       забути всі спарені телефони
 """
 import argparse
+import base64
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -28,6 +30,7 @@ MAX_OPS = 500
 MAX_TEXT = 5000
 PIN_TRIES = 5
 PIN_LOCK_SECONDS = 60
+SMOOTH_STEP = 0.007  # с між дрібними кроками курсора
 RELEASE_AFTER = 8  # с без зв'язку, після яких відпускаємо затиснуту кнопку миші
 
 # Назва -> послідовність віртуальних клавіш Windows (остання натискається з модифікаторами)
@@ -136,6 +139,9 @@ class Remote:
         self.pin = pin or new_pin()
         self.lock = threading.Lock()
         self.held = set()
+        self.smooth = False  # True, коли працює потік glide
+        self.pending = [0, 0]  # рух курсора, який ще не виконано
+        self.moved = threading.Event()
         self.last_seen = time.monotonic()
         self.failures = 0
         self.locked_until = 0.0
@@ -172,14 +178,49 @@ class Remote:
         if not isinstance(ops, list) or len(ops) > MAX_OPS:
             raise ValueError("ops")
         with self.lock:
-            self.last_seen = time.monotonic()
             for op in ops:
                 self._one(*op)
 
+    def touch(self):
+        """Телефон на зв'язку."""
+        with self.lock:
+            self.last_seen = time.monotonic()
+
+    def glide(self):
+        """Згладжує рух: пакети з Wi-Fi приходять нерівно, а курсор має пливти рівно."""
+        self.smooth = True
+        while True:
+            self.moved.wait()
+            with self.lock:
+                if not self.glide_step():
+                    self.moved.clear()
+            time.sleep(SMOOTH_STEP)
+
+    def glide_step(self):
+        """Проходить частину шляху, що лишився. Повертає False, якщо рухатися нікуди."""
+        if self.pending == [0, 0]:
+            return False
+        step = [int(p * 0.45) or (p > 0) - (p < 0) for p in self.pending]
+        self.pending = [p - s for p, s in zip(self.pending, step)]
+        self.device.move(*step)
+        return True
+
+    def _arrive(self):
+        """Доводить курсор до місця, щоб клац потрапив куди треба."""
+        if self.pending != [0, 0]:
+            self.device.move(*self.pending)
+            self.pending = [0, 0]
+
     def _one(self, kind, *args):
+        if kind != "move":
+            self._arrive()
         if kind in ("move", "scroll"):
             dx, dy = (max(-3000, min(3000, int(v))) for v in args)
-            getattr(self.device, kind)(dx, dy)
+            if kind == "move" and self.smooth:
+                self.pending = [self.pending[0] + dx, self.pending[1] + dy]
+                self.moved.set()
+            else:
+                getattr(self.device, kind)(dx, dy)
         elif kind in ("down", "up"):
             (name,) = args
             if name not in BUTTONS:
@@ -279,10 +320,87 @@ def make_handler(remote):
                 body = PC_PAGE % (lan_address(), self.server.server_port, remote.pin)
                 self.reply(200, body.encode(), "text/html; charset=utf-8")
                 return
-            if self.path.split("?")[0] == "/":
+            if self.path == "/ws":
+                self.websocket()
+            elif self.path.split("?")[0] == "/":
                 self.reply(200, page, "text/html; charset=utf-8")
             else:
                 self.reply(404, {"error": "not found"})
+
+        def websocket(self):
+            """Постійне з'єднання з телефоном: рухи йдуть потоком, без очікування відповіді."""
+            key = self.headers.get("Sec-WebSocket-Key")
+            origin = self.headers.get("Origin", "")
+            self.close_connection = True
+            if not key or self.headers.get("Upgrade", "").lower() != "websocket":
+                self.reply(400, {"error": "websocket only"})
+                return
+            if origin != "http://" + self.headers.get("Host", ""):
+                self.reply(403, {"error": "origin"})
+                return
+            digest = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(digest).decode())
+            self.end_headers()
+            hello = self.receive()
+            if not hello or not remote.authorized(str(hello.get("token", ""))):
+                self.transmit({"error": "token"})
+                return
+            self.transmit({"ready": True})
+            try:
+                while (message := self.receive()) is not None:
+                    remote.touch()
+                    if "ping" in message:
+                        self.transmit({"pong": message["ping"]})
+                    if "ops" in message:
+                        try:
+                            remote.run(message["ops"])
+                        except (ValueError, TypeError, OverflowError) as error:
+                            self.transmit({"error": str(error)[:100]})
+            except (ValueError, OSError):
+                pass  # зв'язок обірвався або прийшло щось не те: телефон під'єднається знову
+            finally:
+                remote.release_all()
+
+        def transmit(self, data, opcode=1):
+            raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+            size = bytes([len(raw)]) if len(raw) < 126 else b"\x7e" + len(raw).to_bytes(2, "big")
+            self.wfile.write(bytes([0x80 | opcode]) + size + raw)
+
+        def exactly(self, count):
+            data = self.rfile.read(count)
+            if len(data) < count:
+                raise ConnectionResetError
+            return data
+
+        def receive(self):
+            """Наступне JSON-повідомлення або None, якщо телефон закрив з'єднання."""
+            whole = b""
+            while True:
+                first, second = self.exactly(2)
+                size = second & 0x7F
+                if size > 125:
+                    size = int.from_bytes(self.exactly(2 if size == 126 else 8), "big")
+                if not second & 0x80 or len(whole) + size > MAX_BODY:
+                    raise ValueError("frame")
+                mask = self.exactly(4)
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.exactly(size)))
+                opcode = first & 0x0F
+                if opcode == 8:
+                    self.transmit(b"", 8)
+                    return None
+                if opcode == 9:
+                    self.transmit(data[:125], 10)
+                if opcode > 2:
+                    continue
+                whole += data
+                if first & 0x80:
+                    message = json.loads(whole)
+                    if not isinstance(message, dict):
+                        raise ValueError("object expected")
+                    return message
 
         def do_POST(self):
             if not self.local():
@@ -309,12 +427,6 @@ def make_handler(remote):
                     if status == 200:
                         print(f"Телефон {self.client_address[0]} підключено.", flush=True)
                     self.reply(status, body)
-                elif self.path == "/do":
-                    if not remote.authorized(self.headers.get("X-Token", "")):
-                        self.reply(401, {"error": "token"})
-                        return
-                    remote.run(data.get("ops"))
-                    self.reply(200, {"ok": True})
                 elif self.path == "/stop" and self.on_this_pc():
                     self.reply(200, {"ok": True})
                     threading.Thread(target=self.server.shutdown).start()
@@ -402,6 +514,7 @@ def main():
     except OSError as error:
         sys.exit(f"Порт {args.port} зайнятий, можливо, пульт уже запущено ({error}).")
     threading.Thread(target=remote.watchdog, daemon=True).start()
+    threading.Thread(target=remote.glide, daemon=True).start()
     print("\n  ПУЛЬТ ДЛЯ НОУТБУКА\n")
     print(f"  Відкрий на телефоні:  http://{lan_address()}:{args.port}")
     print(f"  PIN-код:              {remote.pin}\n")
