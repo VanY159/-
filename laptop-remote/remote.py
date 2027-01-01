@@ -2,6 +2,7 @@
 
 Без сторонніх бібліотек. Запуск: start.bat або `py remote.py`.
   --background  працювати без вікна; адресу й PIN показує сторінка на самому ноутбуці
+  --quiet       разом із --background: не відкривати сторінку (для автозапуску)
   --port N      інший порт (типово 8765)
   --reset       забути всі спарені телефони
 """
@@ -355,12 +356,16 @@ def is_running(port):
         return False
 
 
-def start_background(port):
+def start_background(port, quiet=False):
     """Запускає другу копію без вікна й відкриває сторінку з адресою та PIN."""
     if not is_running(port):
         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        # Саме sys.executable, а не pythonw: для іншого файлу брандмауер питав би дозвіл знову
-        child = subprocess.Popen([sys.executable, str(HERE / "remote.py"), "--port", str(port)], creationflags=flags,
+        # Автозапуск іде через pythonw.exe, щоб не блимало вікно, але сам пульт завжди працює через
+        # python.exe: для іншого файлу брандмауер питав би дозвіл знову
+        python = Path(sys.executable)
+        if python.name.lower() == "pythonw.exe":
+            python = python.with_name("python.exe")
+        child = subprocess.Popen([str(python), str(HERE / "remote.py"), "--port", str(port)], creationflags=flags,
                                  cwd=HERE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(40):
             if is_running(port):
@@ -370,7 +375,8 @@ def start_background(port):
             time.sleep(0.25)
         else:
             sys.exit("Пульт не відповідає.")
-    webbrowser.open(f"http://127.0.0.1:{port}/pc")
+    if not quiet:
+        webbrowser.open(f"http://127.0.0.1:{port}/pc")
 
 
 def main():
@@ -378,6 +384,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--reset", action="store_true", help="забути спарені телефони")
     parser.add_argument("--background", action="store_true", help="працювати без вікна")
+    parser.add_argument("--quiet", action="store_true", help="не відкривати сторінку на ноутбуці")
     args = parser.parse_args()
 
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
@@ -386,7 +393,7 @@ def main():
         token_file.unlink(missing_ok=True)
 
     if args.background:
-        start_background(args.port)
+        start_background(args.port, args.quiet)
         return
 
     remote = Remote(WindowsInput() if os.name == "nt" else PrintInput(), token_file)
