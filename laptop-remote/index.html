@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14211f">
+<title>Пульт</title>
+<style>
+:root{--bg:#14211f;--panel:#1d2f2c;--key:#294340;--press:#3a5d58;--text:#eef3ea;--dim:#9fb5ae;--go:#f2b441;--on-go:#2a1c00;--bad:#ff8d78}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--text);font:500 16px/1.35 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:var(--key);border:0;border-radius:14px;min-height:56px;padding:0 12px;touch-action:none;display:flex;align-items:center;justify-content:center;gap:8px}
+button.on,button:active{background:var(--press)}
+button.go{background:var(--go);color:var(--on-go);font-weight:700}
+button.go.on,button.go:active{background:#ffcb66}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+svg{width:28px;height:28px;fill:currentColor;flex:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 18px}
+#state{color:var(--dim);font-size:15px}
+#state::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#6fd08c;margin-right:8px}
+#state.off{color:var(--bad)}#state.off::before{background:var(--bad)}
+header button{min-height:44px;background:none;color:var(--dim)}
+main{flex:1;min-height:0;padding:0 12px}
+main>section{height:100%;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+#pad{flex:1;min-height:0;background:var(--panel);border-radius:20px;touch-action:none;display:grid;place-items:center;text-align:center;color:var(--dim);font-size:15px;line-height:1.7;padding:20px}
+#pad.on{background:#223834}
+#media{justify-content:center;gap:16px}
+#media .deck{align-items:center}
+#media .deck button{min-height:92px}
+#media .deck .go{min-height:124px;border-radius:50%;flex:0 0 124px}
+#media .deck .go svg{width:52px;height:52px}
+#media .vol button{min-height:80px}
+#slides .next{flex:1;font-size:30px;flex-direction:column}
+#slides .next svg{width:64px;height:64px}
+#slides .back{min-height:96px}
+#clock{text-align:center;font-size:34px;font-variant-numeric:tabular-nums;background:none;min-height:52px}
+textarea{width:100%;flex:1;min-height:80px;resize:none;background:var(--panel);color:var(--text);border:0;border-radius:20px;padding:16px;font:inherit;font-size:18px;user-select:text;-webkit-user-select:text}
+textarea::placeholder{color:var(--dim)}
+nav{display:flex;padding:10px 12px calc(10px + env(safe-area-inset-bottom));gap:6px}
+nav button{flex:1;flex-direction:column;gap:2px;font-size:13px;background:none;color:var(--dim);min-height:60px;padding:0}
+nav button[aria-selected=true]{background:var(--panel);color:var(--go)}
+#pair{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:28px}
+#pair h1{font-size:30px;line-height:1.15}#pair p{color:var(--dim)}
+#pair input{width:100%;background:var(--panel);color:var(--text);border:0;border-radius:14px;padding:14px;text-align:center;font:600 34px system-ui,sans-serif;letter-spacing:.25em;font-variant-numeric:tabular-nums}
+#pair output{color:var(--bad);min-height:1.4em}
+</style>
+</head>
+<body>
+<form id="pair" hidden>
+  <h1>Підключення до ноутбука</h1>
+  <label for="pin"><p>Введи 6 цифр PIN-коду з вікна програми на ноутбуці.</p></label>
+  <input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required>
+  <output id="pairError" role="alert"></output>
+  <button class="go">Підключити</button>
+</form>
+
+<header class="app" hidden><span id="state" role="status">Підключено</span><button id="lock">Заблокувати</button></header>
+<main class="app" hidden>
+  <section id="mouse">
+    <div id="pad"><p>Веди пальцем, щоб рухати курсор<br>Торкнися, щоб клацнути<br>Двома пальцями: гортання або правий клік</p></div>
+    <div class="row"><button data-hold="left" style="flex:2">Ліва</button><button data-hold="right">Права</button></div>
+    <div class="row"><button data-key="alttab">Інше вікно</button><button data-key="desktop">Робочий стіл</button></div>
+  </section>
+  <section id="media" hidden>
+    <div class="row deck">
+      <button data-key="prev" aria-label="Попередній трек"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg></button>
+      <button data-key="playpause" class="go" aria-label="Грати або пауза"><svg viewBox="0 0 24 24"><path d="M3 5v14l9-7zM14 5h3v14h-3zM19 5h3v14h-3z"/></svg></button>
+      <button data-key="next" aria-label="Наступний трек"><svg viewBox="0 0 24 24"><path d="M15.500 5H18v14h-2.500zM5 5v14l9.500-7z"/></svg></button>
+    </div>
+    <div class="row vol"><button data-repeat="voldown">Тихіше</button><button data-key="mute">Без звуку</button><button data-repeat="volup">Гучніше</button></div>
+    <div class="row"><button data-repeat="left">Назад</button><button data-key="space">Пробіл</button><button data-repeat="right">Вперед</button></div>
+    <div class="row"><button data-key="f">На весь екран (F)</button><button data-key="esc">Esc</button></div>
+  </section>
+  <section id="slides" hidden>
+    <button id="clock" aria-label="Таймер: торкнися, щоб почати спочатку">00:00</button>
+    <button data-key="right" class="go next"><svg viewBox="0 0 24 24"><path d="M8.500 4 7 5.500 13.500 12 7 18.500 8.500 20l8-8z"/></svg>Далі</button>
+    <button data-key="left" class="back">Назад</button>
+    <div class="row"><button data-key="f5" id="begin">Почати (F5)</button><button data-key="b">Чорний екран</button><button data-key="esc">Кінець</button></div>
+  </section>
+  <section id="keys" hidden>
+    <textarea id="text" maxlength="5000" aria-label="Текст для ноутбука" placeholder="Напиши або надиктуй текст. Він з'явиться на ноутбуці там, де стоїть курсор."></textarea>
+    <button class="go" id="send">Надрукувати на ноутбуці</button>
+    <div class="row"><button data-key="esc">Esc</button><button data-key="tab">Tab</button><button data-repeat="up">Вгору</button><button data-repeat="backspace">Стерти</button></div>
+    <div class="row"><button data-repeat="left">Вліво</button><button data-repeat="down">Вниз</button><button data-repeat="right">Вправо</button><button data-key="enter">Enter</button></div>
+  </section>
+</main>
+<nav class="app" role="tablist" hidden>
+  <button role="tab" data-tab="mouse"><svg viewBox="0 0 24 24"><path d="M11 2.100A6 6 0 0 0 6 8v1h5zM13 2.100V9h5V8a6 6 0 0 0-5-5.900zM6 11v5a6 6 0 0 0 12 0v-5z"/></svg>Мишка</button>
+  <button role="tab" data-tab="media"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Медіа</button>
+  <button role="tab" data-tab="slides"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM11 16h2v2l4 3h-3l-2-1.500L10 21H7l4-3z"/></svg>Слайди</button>
+  <button role="tab" data-tab="keys"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 6h20v12H2zm3 2v2h2V8zm4 0v2h2V8zm4 0v2h2V8zm4 0v2h2V8zM7 13v2h10v-2z"/></svg>Текст</button>
+</nav>
+
+<script>
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const store = {get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch {} }};
+let token = store.get('token') || '', queue = [], busy = false, online = true;
+const buzz = () => navigator.vibrate && navigator.vibrate(12);
+
+function screen(paired) { $('#pair').hidden = paired; $$('.app').forEach(e => e.hidden = !paired); }
+function status(ok) { online = ok; $('#state').textContent = ok ? 'Підключено' : "Немає зв'язку з ноутбуком"; $('#state').classList.toggle('off', !ok); }
+
+async function post(path, body) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 4000);
+  try {
+    return await fetch(path, {method: 'POST', signal: stop.signal, headers: {'Content-Type': 'application/json', 'X-Token': token}, body: JSON.stringify(body)});
+  } finally { clearTimeout(timer); }
+}
+
+// Один запит за раз: поки він летить, рухи складаються в один, тому курсор не відстає
+function push(...op) {
+  const last = queue[queue.length - 1];
+  if ((op[0] === 'move' || op[0] === 'scroll') && last && last[0] === op[0]) { last[1] += op[1]; last[2] += op[2]; }
+  else if (queue.length < 200) queue.push(op);
+  flush();
+}
+async function flush(ping) {
+  if (busy || !token || (!queue.length && !ping)) return;
+  busy = true;
+  const ops = queue; queue = [];
+  try {
+    const r = await post('/do', {ops});
+    if (r.status === 401) { token = ''; store.set('token', ''); screen(false); }
+    status(true);
+  } catch {
+    // Старі натискання не повторюємо: вони спрацювали б невчасно. Лише відпускаємо кнопки миші.
+    queue = [...ops, ...queue].some(o => o[0] === 'down' || o[0] === 'up') ? [['up', 'left'], ['up', 'right']] : [];
+    status(false);
+  }
+  busy = false;
+  if (queue.length && online) flush();
+}
+setInterval(() => document.visibilityState === 'visible' && flush(true), 2500);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && flush(true));
+
+$('#pair').onsubmit = async e => {
+  e.preventDefault();
+  const out = $('#pairError'); out.textContent = '';
+  try {
+    const r = await post('/pair', {pin: $('#pin').value}), d = await r.json();
+    if (r.ok) { token = d.token; store.set('token', token); $('#pin').value = ''; $('#pin').blur(); screen(true); status(true); return; }
+    out.textContent = d.error === 'locked' ? `Забагато спроб. Спробуй через ${d.wait} с.` : `PIN не підходить. Лишилося спроб: ${d.left}.`;
+    $('#pin').select();
+  } catch { out.textContent = 'Ноутбук не відповідає. Перевір, чи запущена програма.'; }
+};
+
+function press(el, down, up) {
+  let id = null;
+  el.addEventListener('pointerdown', e => { if (id !== null) return; id = e.pointerId; el.setPointerCapture(id); el.classList.add('on'); buzz(); down(); });
+  const end = e => { if (e.pointerId !== id) return; id = null; el.classList.remove('on'); up && up(); };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+$$('[data-key]').forEach(b => press(b, () => push('key', b.dataset.key)));
+$$('[data-hold]').forEach(b => press(b, () => push('down', b.dataset.hold), () => push('up', b.dataset.hold)));
+$$('[data-repeat]').forEach(b => {
+  let wait, rep; const go = () => push('key', b.dataset.repeat);
+  press(b, () => { go(); wait = setTimeout(() => rep = setInterval(() => online && go(), 90), 400); }, () => { clearTimeout(wait); clearInterval(rep); });
+});
+$('#lock').onclick = () => { if (confirm('Заблокувати ноутбук? Розблокувати його можна буде лише на ньому самому.')) push('lock'); };
+$('#send').onclick = () => { const t = $('#text'); if (!t.value) return; if (!online) return; buzz(); push('text', t.value); t.value = ''; };
+
+// Тачпад
+const pad = $('#pad'), fingers = new Map();
+let most = 0, travel = 0, began = 0, restX = 0, restY = 0;
+pad.addEventListener('pointerdown', e => {
+  pad.setPointerCapture(e.pointerId);
+  if (!fingers.size) { most = 0; travel = 0; began = e.timeStamp; restX = restY = 0; pad.classList.add('on'); }
+  fingers.set(e.pointerId, {x: e.clientX, y: e.clientY}); most = Math.max(most, fingers.size);
+});
+pad.addEventListener('pointermove', e => {
+  const f = fingers.get(e.pointerId); if (!f) return;
+  const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+  travel += Math.hypot(dx, dy);
+  if (travel < 6) return;
+  let kx, ky;
+  if (most > 1) { kx = -dx * 2.5; ky = dy * 2.5; }          // вміст їде за пальцями, як на телефоні
+  else { const k = 1.6 + Math.min(Math.hypot(dx, dy) / 8, 2.2); kx = dx * k; ky = dy * k; }
+  restX += kx; restY += ky;
+  const x = Math.trunc(restX), y = Math.trunc(restY); restX -= x; restY -= y;
+  if (x || y) push(most > 1 ? 'scroll' : 'move', x, y);
+});
+const lift = e => {
+  if (!fingers.delete(e.pointerId) || fingers.size) return;
+  pad.classList.remove('on');
+  if (e.type === 'pointerup' && travel < 6 * most && e.timeStamp - began < 300 && most <= 2) { buzz(); push('click', most === 2 ? 'right' : 'left'); }
+};
+pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift);
+
+// Таймер виступу
+let t0 = 0; const clock = $('#clock');
+const restart = () => { t0 = Date.now(); tick(); };
+function tick() { if (!t0) return; const s = Math.floor((Date.now() - t0) / 1000); clock.textContent = [Math.floor(s / 60), s % 60].map(n => String(n).padStart(2, '0')).join(':'); }
+clock.onclick = restart; $('#begin').addEventListener('pointerdown', restart); setInterval(tick, 500);
+
+function tab(name) {
+  $$('main>section').forEach(s => s.hidden = s.id !== name);
+  $$('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === name));
+  store.set('tab', name);
+}
+$$('nav button').forEach(b => b.onclick = () => tab(b.dataset.tab));
+tab($('#' + (store.get('tab') || 'mouse')) ? store.get('tab') || 'mouse' : 'mouse');
+screen(!!token); flush(true);
+</script>
+</body>
+</html>

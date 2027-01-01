@@ -1,0 +1,341 @@
+"""Пульт для ноутбука: телефон відкриває сторінку в браузері й керує Windows.
+
+Без сторонніх бібліотек. Запуск: start.bat або `py remote.py`.
+  --port N   інший порт (типово 8765)
+  --reset    забути всі спарені телефони
+"""
+import argparse
+import hmac
+import ipaddress
+import json
+import os
+import secrets
+import socket
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MAX_BODY = 64 * 1024
+MAX_OPS = 500
+MAX_TEXT = 5000
+PIN_TRIES = 5
+PIN_LOCK_SECONDS = 60
+RELEASE_AFTER = 8  # с без зв'язку, після яких відпускаємо затиснуту кнопку миші
+
+# Назва -> послідовність віртуальних клавіш Windows (остання натискається з модифікаторами)
+KEYS = {
+    "playpause": [0xB3], "next": [0xB0], "prev": [0xB1], "mute": [0xAD],
+    "volup": [0xAF], "voldown": [0xAE],
+    "left": [0x25], "up": [0x26], "right": [0x27], "down": [0x28],
+    "enter": [0x0D], "esc": [0x1B], "space": [0x20], "tab": [0x09], "backspace": [0x08],
+    "f5": [0x74], "b": [0x42], "f": [0x46],
+    "alttab": [0x12, 0x09], "desktop": [0x5B, 0x44],
+}
+EXTENDED = {0x25, 0x26, 0x27, 0x28, 0x5B, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3}
+BUTTONS = {"left": (0x0002, 0x0004), "right": (0x0008, 0x0010)}
+
+
+class WindowsInput:
+    """Миша й клавіатура через SendInput."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        pointer = ctypes.c_size_t
+
+        class Mouse(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
+                        ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", pointer)]
+
+        class Keyboard(ctypes.Structure):
+            _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("extra", pointer)]
+
+        class Payload(ctypes.Union):
+            _fields_ = [("mi", Mouse), ("ki", Keyboard)]
+
+        class Input(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("u", Payload)]
+
+        self.ctypes, self.Mouse, self.Keyboard = ctypes, Mouse, Keyboard
+        self.Payload, self.Input = Payload, Input
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+        self.user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(Input), ctypes.c_int]
+        self.user32.SendInput.restype = wintypes.UINT
+
+    def _send(self, items):
+        if items:
+            array = (self.Input * len(items))(*items)
+            self.user32.SendInput(len(items), array, self.ctypes.sizeof(self.Input))
+
+    def _mouse(self, flags, dx=0, dy=0, data=0):
+        return self.Input(0, self.Payload(mi=self.Mouse(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)))
+
+    def _key(self, vk, scan, flags):
+        return self.Input(1, self.Payload(ki=self.Keyboard(vk, scan, flags, 0, 0)))
+
+    def move(self, dx, dy):
+        self._send([self._mouse(0x0001, dx, dy)])
+
+    def scroll(self, dx, dy):
+        if dy:
+            self._send([self._mouse(0x0800, data=dy)])
+        if dx:
+            self._send([self._mouse(0x1000, data=dx)])
+
+    def button(self, name, pressed):
+        self._send([self._mouse(BUTTONS[name][0 if pressed else 1])])
+
+    def key(self, name):
+        codes = KEYS[name]
+        ext = [1 if code in EXTENDED else 0 for code in codes]
+        pairs = list(zip(codes, ext))
+        self._send([self._key(vk, 0, e) for vk, e in pairs]
+                   + [self._key(vk, 0, e | 2) for vk, e in reversed(pairs)])
+
+    def text(self, value):
+        items = []
+        for char in value.replace("\r\n", "\n"):
+            if char == "\n":
+                items += [self._key(0x0D, 0, 0), self._key(0x0D, 0, 2)]
+                continue
+            raw = char.encode("utf-16-le", "ignore")
+            for i in range(0, len(raw), 2):
+                unit = int.from_bytes(raw[i:i + 2], "little")
+                items += [self._key(0, unit, 4), self._key(0, unit, 4 | 2)]
+        self._send(items)
+
+    def lock(self):
+        self.user32.LockWorkStation()
+
+
+class PrintInput:
+    """Заглушка для не-Windows: друкує дії, щоб можна було тестувати."""
+
+    def __getattr__(self, name):
+        return lambda *args: print("input", name, *args, flush=True)
+
+
+class Remote:
+    def __init__(self, device, token_file, pin=None):
+        self.device = device
+        self.token_file = token_file
+        self.pin = pin or f"{secrets.randbelow(10**6):06d}"
+        self.lock = threading.Lock()
+        self.held = set()
+        self.last_seen = time.monotonic()
+        self.failures = 0
+        self.locked_until = 0.0
+        if token_file.exists():
+            self.token = token_file.read_text("ascii").strip()
+        else:
+            self.token = ""
+        if len(self.token) < 32:
+            self.token = secrets.token_urlsafe(32)
+            token_file.parent.mkdir(parents=True, exist_ok=True)
+            token_file.write_text(self.token, "ascii")
+
+    def authorized(self, token):
+        return hmac.compare_digest(token.encode(), self.token.encode())
+
+    def pair(self, pin):
+        """Повертає (код HTTP, відповідь)."""
+        with self.lock:
+            wait = self.locked_until - time.monotonic()
+            if wait > 0:
+                return 429, {"error": "locked", "wait": int(wait) + 1}
+            if hmac.compare_digest(str(pin).encode(), self.pin.encode()):
+                self.failures = 0
+                return 200, {"token": self.token}
+            self.failures += 1
+            if self.failures >= PIN_TRIES:
+                self.failures = 0
+                self.locked_until = time.monotonic() + PIN_LOCK_SECONDS
+                return 429, {"error": "locked", "wait": PIN_LOCK_SECONDS}
+            return 403, {"error": "pin", "left": PIN_TRIES - self.failures}
+
+    def run(self, ops):
+        if not isinstance(ops, list) or len(ops) > MAX_OPS:
+            raise ValueError("ops")
+        with self.lock:
+            self.last_seen = time.monotonic()
+            for op in ops:
+                self._one(*op)
+
+    def _one(self, kind, *args):
+        if kind in ("move", "scroll"):
+            dx, dy = (max(-3000, min(3000, int(v))) for v in args)
+            getattr(self.device, kind)(dx, dy)
+        elif kind in ("down", "up"):
+            (name,) = args
+            if name not in BUTTONS:
+                raise ValueError(name)
+            if kind == "down":
+                self.held.add(name)
+                self.device.button(name, True)
+            elif name in self.held:  # зайве відпускання могло б відкрити контекстне меню
+                self.held.discard(name)
+                self.device.button(name, False)
+        elif kind == "click":
+            (name,) = args
+            if name not in BUTTONS:
+                raise ValueError(name)
+            self.device.button(name, True)
+            self.device.button(name, False)
+        elif kind == "key":
+            (name,) = args
+            if name not in KEYS:
+                raise ValueError(name)
+            self.device.key(name)
+        elif kind == "text":
+            (value,) = args
+            if not isinstance(value, str) or len(value) > MAX_TEXT:
+                raise ValueError("text")
+            self.device.text(value)
+        elif kind == "lock" and not args:
+            self.device.lock()
+        else:
+            raise ValueError(kind)
+
+    def watchdog(self):
+        """Якщо телефон зник із затиснутою кнопкою миші, відпускає її."""
+        while True:
+            time.sleep(1)
+            self.release_stale()
+
+    def release_stale(self):
+        with self.lock:
+            if self.held and time.monotonic() - self.last_seen > RELEASE_AFTER:
+                for name in self.held:
+                    self.device.button(name, False)
+                self.held.clear()
+
+
+def make_handler(remote):
+    page = (HERE / "index.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True
+        timeout = 60
+
+        def reply(self, status, body, kind="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def local(self):
+            if ipaddress.ip_address(self.client_address[0]).is_private:
+                return True
+            self.close_connection = True
+            self.reply(403, {"error": "local network only"})
+            return False
+
+        def do_GET(self):
+            if not self.local():
+                return
+            if self.path.split("?")[0] == "/":
+                self.reply(200, page, "text/html; charset=utf-8")
+            else:
+                self.reply(404, {"error": "not found"})
+
+        def do_POST(self):
+            if not self.local():
+                return
+            try:
+                size = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                size = -1
+            if not 0 <= size <= MAX_BODY:
+                self.close_connection = True
+                self.reply(413, {"error": "size"})
+                return
+            raw = self.rfile.read(size)
+            # application/json змушує браузер питати дозвіл для чужих сайтів (CORS), а ми його не даємо
+            if self.headers.get_content_type() != "application/json":
+                self.reply(415, {"error": "json only"})
+                return
+            try:
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError("object expected")
+                if self.path == "/pair":
+                    status, body = remote.pair(data.get("pin", ""))
+                    if status == 200:
+                        print(f"Телефон {self.client_address[0]} підключено.", flush=True)
+                    self.reply(status, body)
+                elif self.path == "/do":
+                    if not remote.authorized(self.headers.get("X-Token", "")):
+                        self.reply(401, {"error": "token"})
+                        return
+                    remote.run(data.get("ops"))
+                    self.reply(200, {"ok": True})
+                else:
+                    self.reply(404, {"error": "not found"})
+            except (ValueError, TypeError, OverflowError) as error:
+                self.reply(400, {"error": str(error)[:100]})
+
+        def log_message(self, *args):
+            pass
+
+    return Handler
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"  # на Windows це дозволило б двом копіям сидіти на одному порту
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            super().handle_error(request, client_address)
+
+
+def lan_address():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # пакет не надсилається, лише вибирається інтерфейс
+            return probe.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Пульт для ноутбука")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--reset", action="store_true", help="забути спарені телефони")
+    args = parser.parse_args()
+
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
+    token_file = base / "laptop-remote" / "token.txt"
+    if args.reset:
+        token_file.unlink(missing_ok=True)
+
+    remote = Remote(WindowsInput() if os.name == "nt" else PrintInput(), token_file)
+    try:
+        server = Server(("0.0.0.0", args.port), make_handler(remote))
+    except OSError as error:
+        sys.exit(f"Порт {args.port} зайнятий, можливо, пульт уже запущено ({error}).")
+    threading.Thread(target=remote.watchdog, daemon=True).start()
+    print("\n  ПУЛЬТ ДЛЯ НОУТБУКА\n")
+    print(f"  Відкрий на телефоні:  http://{lan_address()}:{args.port}")
+    print(f"  PIN-код:              {remote.pin}\n")
+    print("  Телефон і ноутбук мають бути в одному Wi-Fi.")
+    print("  Щоб вимкнути пульт, закрий це вікно.\n", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
