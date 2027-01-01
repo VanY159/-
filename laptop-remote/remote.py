@@ -1,8 +1,9 @@
 """Пульт для ноутбука: телефон відкриває сторінку в браузері й керує Windows.
 
 Без сторонніх бібліотек. Запуск: start.bat або `py remote.py`.
-  --port N   інший порт (типово 8765)
-  --reset    забути всі спарені телефони
+  --background  працювати без вікна; адресу й PIN показує сторінка на самому ноутбуці
+  --port N      інший порт (типово 8765)
+  --reset       забути всі спарені телефони
 """
 import argparse
 import hmac
@@ -11,9 +12,12 @@ import json
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
+import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -120,11 +124,15 @@ class PrintInput:
         return lambda *args: print("input", name, *args, flush=True)
 
 
+def new_pin():
+    return f"{secrets.randbelow(10**6):06d}"
+
+
 class Remote:
     def __init__(self, device, token_file, pin=None):
         self.device = device
         self.token_file = token_file
-        self.pin = pin or f"{secrets.randbelow(10**6):06d}"
+        self.pin = pin or new_pin()
         self.lock = threading.Lock()
         self.held = set()
         self.last_seen = time.monotonic()
@@ -154,6 +162,7 @@ class Remote:
             self.failures += 1
             if self.failures >= PIN_TRIES:
                 self.failures = 0
+                self.pin = new_pin()  # пульт може працювати днями, тож не даємо перебирати той самий код
                 self.locked_until = time.monotonic() + PIN_LOCK_SECONDS
                 return 429, {"error": "locked", "wait": PIN_LOCK_SECONDS}
             return 403, {"error": "pin", "left": PIN_TRIES - self.failures}
@@ -209,10 +218,26 @@ class Remote:
 
     def release_stale(self):
         with self.lock:
-            if self.held and time.monotonic() - self.last_seen > RELEASE_AFTER:
-                for name in self.held:
-                    self.device.button(name, False)
-                self.held.clear()
+            if time.monotonic() - self.last_seen > RELEASE_AFTER:
+                self._release()
+
+    def release_all(self):
+        with self.lock:
+            self._release()
+
+    def _release(self):
+        for name in self.held:
+            self.device.button(name, False)
+        self.held.clear()
+
+
+PC_PAGE = """<!doctype html><html lang="uk"><meta charset="utf-8"><title>Пульт для ноутбука</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14211f;color:#eef3ea;font:18px/1.5 system-ui,sans-serif}
+main{max-width:34rem;padding:2rem}h1{font-size:2rem;margin:0 0 1.5rem}dt{color:#9fb5ae}dd{margin:0 0 1.2rem;font-size:2rem;font-weight:600}
+p{color:#9fb5ae}button{font:inherit;background:#294340;color:inherit;border:0;border-radius:12px;padding:.8rem 1.4rem;cursor:pointer}</style>
+<main><h1>Пульт працює</h1><dl><dt>Відкрий на телефоні</dt><dd>http://%s:%d</dd><dt>PIN-код для нового телефона</dt><dd>%s</dd></dl>
+<p>Цю сторінку можна закрити, пульт працюватиме далі. Телефон і ноутбук мають бути в одному Wi-Fi.</p>
+<button onclick="fetch('/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(()=>{document.querySelector('main').innerHTML='<h1>Пульт вимкнено</h1><p>Щоб увімкнути знову, запусти start.bat.</p>'})">Вимкнути пульт</button></main></html>"""
 
 
 def make_handler(remote):
@@ -241,8 +266,17 @@ def make_handler(remote):
             self.reply(403, {"error": "local network only"})
             return False
 
+        def on_this_pc(self):
+            """Запит із самого ноутбука; Host перевіряємо, щоб чужий сайт не видав себе за нас."""
+            host = self.headers.get("Host", "").rsplit(":", 1)[0]
+            return ipaddress.ip_address(self.client_address[0]).is_loopback and host in ("127.0.0.1", "localhost")
+
         def do_GET(self):
             if not self.local():
+                return
+            if self.path == "/pc" and self.on_this_pc():
+                body = PC_PAGE % (lan_address(), self.server.server_port, remote.pin)
+                self.reply(200, body.encode(), "text/html; charset=utf-8")
                 return
             if self.path.split("?")[0] == "/":
                 self.reply(200, page, "text/html; charset=utf-8")
@@ -280,6 +314,9 @@ def make_handler(remote):
                         return
                     remote.run(data.get("ops"))
                     self.reply(200, {"ok": True})
+                elif self.path == "/stop" and self.on_this_pc():
+                    self.reply(200, {"ok": True})
+                    threading.Thread(target=self.server.shutdown).start()
                 else:
                     self.reply(404, {"error": "not found"})
             except (ValueError, TypeError, OverflowError) as error:
@@ -309,16 +346,48 @@ def lan_address():
             return "127.0.0.1"
 
 
+def is_running(port):
+    try:
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with direct.open(f"http://127.0.0.1:{port}/pc", timeout=2) as reply:
+            return "Пульт працює" in reply.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return False
+
+
+def start_background(port):
+    """Запускає другу копію без вікна й відкриває сторінку з адресою та PIN."""
+    if not is_running(port):
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        # Саме sys.executable, а не pythonw: для іншого файлу брандмауер питав би дозвіл знову
+        child = subprocess.Popen([sys.executable, str(HERE / "remote.py"), "--port", str(port)], creationflags=flags,
+                                 cwd=HERE, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(40):
+            if is_running(port):
+                break
+            if child.poll() is not None:
+                sys.exit(f"Пульт не запустився. Можливо, порт {port} зайнятий іншою програмою.")
+            time.sleep(0.25)
+        else:
+            sys.exit("Пульт не відповідає.")
+    webbrowser.open(f"http://127.0.0.1:{port}/pc")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Пульт для ноутбука")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--reset", action="store_true", help="забути спарені телефони")
+    parser.add_argument("--background", action="store_true", help="працювати без вікна")
     args = parser.parse_args()
 
     base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
     token_file = base / "laptop-remote" / "token.txt"
     if args.reset:
         token_file.unlink(missing_ok=True)
+
+    if args.background:
+        start_background(args.port)
+        return
 
     remote = Remote(WindowsInput() if os.name == "nt" else PrintInput(), token_file)
     try:
@@ -335,6 +404,9 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        remote.release_all()
+        server.server_close()
 
 
 if __name__ == "__main__":

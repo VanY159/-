@@ -62,7 +62,29 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(codes, [403] * 4 + [429])
         self.assertEqual(self.post("/pair", {"pin": "123456"})[0], 429)
         self.remote.locked_until = 0
-        self.assertEqual(self.post("/pair", {"pin": "123456"})[0], 200)
+        self.assertEqual(self.post("/pair", {"pin": self.remote.pin})[0], 200)
+        self.assertNotEqual(self.remote.pin, "123456")
+
+    def get_pc(self, host):
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        c.request("GET", "/pc", headers={"Host": host})
+        reply = c.getresponse()
+        body = reply.read().decode()
+        c.close()
+        return reply.status, body
+
+    def test_pc_page_only_for_this_pc(self):
+        status, body = self.get_pc("127.0.0.1:8765")
+        self.assertEqual(status, 200)
+        self.assertIn("123456", body)
+        status, body = self.get_pc("evil.example:8765")
+        self.assertEqual(status, 404)
+        self.assertNotIn("123456", body)
+
+    def test_stop(self):
+        self.assertEqual(self.post("/stop", {}, kind="text/plain")[0], 415)
+        self.assertTrue(r.is_running(self.server.server_port))
+        self.assertEqual(self.post("/stop", {})[0], 200)
 
     def test_token_survives_restart(self):
         self.assertEqual(r.Remote(self.device, self.remote.token_file).token, self.remote.token)
