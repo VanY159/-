@@ -400,11 +400,21 @@ def main():
     print(f"  PIN-код:              {remote.pin}\n")
     print("  Телефон і ноутбук мають бути в одному Wi-Fi.")
     print("  Щоб вимкнути пульт, закрий це вікно.\n", flush=True)
+    icon = None
+    if os.name == "nt":
+        from tray import Tray
+        icon = Tray(HERE / "pult.ico", "Пульт для ноутбука", [
+            ("Показати адресу і PIN", lambda: webbrowser.open(f"http://127.0.0.1:{args.port}/pc")),
+            ("Вимкнути пульт", lambda: threading.Thread(target=server.shutdown).start()),
+        ])
+        icon.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if icon:
+            icon.close()
         remote.release_all()
         server.server_close()
 
